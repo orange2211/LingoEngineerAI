@@ -1,0 +1,7 @@
+{
+  "name": "LingoEngineer AI",
+  "description": "An AI-powered translation and vocabulary builder designed for software engineers, featuring multi-engine translation, detailed word analysis, and AI-driven image editing.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
