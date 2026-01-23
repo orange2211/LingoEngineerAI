@@ -57,10 +57,31 @@ export const translateText = async (
   engine: string
 ): Promise<TranslationResult> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  
+  let engineStyle = "";
+  switch(engine) {
+    case 'google':
+      engineStyle = "Focus on extreme precision, high literal accuracy, and standardized industry terminology.";
+      break;
+    case 'baidu':
+      engineStyle = "Focus on natural Chinese technical phrasing and local software developer jargon. Use terms common in the Chinese tech industry (e.g., '面向对象' for OOP).";
+      break;
+    case 'youdao':
+      engineStyle = "Provide a detailed, dictionary-like translation with structural clarity and grammatical emphasis.";
+      break;
+    default:
+      engineStyle = "Balance technical reasoning with context-aware intelligence, prioritizing clarity for international collaboration.";
+  }
+
   const prompt = `Translate the following technical text to Chinese. 
-  Pretend you are using the ${engine} translation engine style.
-  Text: "${text}"
-  Identify 5-8 key technical words and analyze them deeply including complexity (1-5) and specific tags (e.g. Technical, Coding, Management).`;
+  Translation Persona: You are the intelligent core of the ${engine} engine.
+  Style Instruction: ${engineStyle}
+  
+  Text to translate: "${text}"
+  
+  Task: 
+  1. Provide the translation.
+  2. Identify 5-8 key technical words and analyze them deeply including complexity (1-5) and specific tags.`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',

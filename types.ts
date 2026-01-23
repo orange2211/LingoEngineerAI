@@ -73,14 +73,22 @@ export const i18n = {
     configProxy: 'Configure Proxy',
     logout: 'Log out',
     proAccount: 'Pro Account',
-    // New fields
     complexity: 'Complexity',
     proficiency: 'Proficiency',
     tags: 'Tags',
     totalWords: 'Total Words',
     avgComplexity: 'Avg. Complexity',
     masteryProgress: 'Mastery Progress',
-    allTags: 'All Tags'
+    allTags: 'All Tags',
+    logoutConfirmTitle: 'Sign Out & Reset?',
+    logoutConfirmSub: 'This will clear all saved vocabulary and settings. This action cannot be undone.',
+    confirm: 'Confirm',
+    cancel: 'Cancel',
+    // Login
+    welcome: 'Welcome back, Engineer',
+    loginSub: 'AI-powered communication hub for global software development.',
+    enterWorkspace: 'Enter Workspace',
+    secureConnection: 'Secure Gemini SSL Active'
   },
   zh: {
     translate: '翻译',
@@ -132,13 +140,21 @@ export const i18n = {
     configProxy: '配置代理',
     logout: '退出登录',
     proAccount: '高级账户',
-    // New fields
     complexity: '复杂度',
     proficiency: '熟练度',
     tags: '标签',
     totalWords: '单词总量',
     avgComplexity: '平均难度',
     masteryProgress: '掌握进度',
-    allTags: '所有标签'
+    allTags: '所有标签',
+    logoutConfirmTitle: '退出登录并重置？',
+    logoutConfirmSub: '这将清空所有保存的生词和设置，此操作无法撤销。',
+    confirm: '确认退出',
+    cancel: '取消',
+    // Login
+    welcome: '欢迎回来，工程师',
+    loginSub: '为全球软件开发打造的 AI 驱动沟通中心。',
+    enterWorkspace: '进入工作空间',
+    secureConnection: 'Gemini 安全连接已激活'
   }
 };
