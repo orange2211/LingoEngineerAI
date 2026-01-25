@@ -1,0 +1,60 @@
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  src: local('Alibaba PuHuiTi'),
+    local('AlibabaPuHuiTi'),
+    url('/fonts/AlibabaPuHuiTi-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  src: local('Alibaba PuHuiTi Medium'),
+    local('AlibabaPuHuiTi-Medium'),
+    url('/fonts/AlibabaPuHuiTi-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'AlibabaPuHuiTi';
+  src: local('Alibaba PuHuiTi Bold'),
+    local('AlibabaPuHuiTi-Bold'),
+    url('/fonts/AlibabaPuHuiTi-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --font-display: 'AlibabaPuHuiTi', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-mono: 'Alibaba Sans', 'JetBrains Mono', 'Menlo', monospace;
+  --app-bg: #f6f2ea;
+  --app-bg-accent: #fef2d8;
+  --app-ink: #1a1c1f;
+  --app-muted: #5f6369;
+  --panel-bg: rgba(255, 255, 255, 0.86);
+  --panel-border: rgba(30, 34, 39, 0.08);
+  --panel-shadow: 0 18px 50px rgba(15, 23, 42, 0.08);
+  --accent: #f97316;
+  --accent-strong: #ea580c;
+  --accent-secondary: #14b8a6;
+  --accent-soft: #fde2cf;
+  --ring: rgba(249, 115, 22, 0.35);
+  --info: #0ea5e9;
+  --success: #16a34a;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+
+  --el-color-primary: var(--accent);
+  --el-color-primary-light-3: #fb923c;
+  --el-color-primary-light-5: #fdba74;
+  --el-color-primary-light-7: #fed7aa;
+  --el-color-primary-light-8: #ffedd5;
+  --el-color-primary-dark-2: var(--accent-strong);
+  --el-border-radius-base: 12px;
+  --el-font-family: var(--font-display);
+}

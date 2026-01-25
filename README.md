@@ -20,10 +20,11 @@
 - **Bilingual Interface**: Seamlessly switch between English and Chinese.
 
 ### 🛠️ Tech Stack
-- **Frontend**: React 19, TypeScript, Tailwind CSS
-- **Icons**: Lucide React
+- **Frontend**: Vue 3, TypeScript, Element Plus
+- **Icons**: Element Plus Icons
 - **AI Engine**: Google Generative AI (Gemini 3 Pro & Flash)
-- **State Management**: Lifted React State with LocalStorage persistence
+- **State Management**: Composition API + LocalStorage persistence
+- **Assets**: Local fonts and styles (no runtime CDN)
 
 ---
 
@@ -43,16 +44,21 @@
 - **全界面双语支持**：一键切换中英文界面。
 
 ### 🛠️ 技术架构
-- **前端框架**: React 19, TypeScript, Tailwind CSS
-- **图标库**: Lucide React
+- **前端框架**: Vue 3, TypeScript, Element Plus
+- **图标库**: Element Plus Icons
 - **AI 引擎**: Google Generative AI (Gemini 3 Pro & Flash)
-- **状态管理**: 状态提升逻辑 (Lifted State) 配合 LocalStorage 持久化存储
+- **状态管理**: Composition API 配合 LocalStorage 持久化存储
+- **静态资源**: 本地字体与样式（运行时不依赖外链 CDN）
 
 ## 🚀 Getting Started / 快速开始
 
-1. **Environment**: Ensure `process.env.API_KEY` is configured with a valid Google Gemini API Key.
+1. **Environment**: Set `VITE_API_KEY` (or `API_KEY`/`GEMINI_API_KEY` for compatibility) with a valid Google Gemini API Key.
 2. **Persistence**: The app automatically saves your vocabulary and language preferences to the browser's LocalStorage.
 3. **Lookup**: Use the "Quick Lookup" in the translation view to analyze specific terms AI might have missed.
+4. **Fonts**: Place local font files under `public/fonts/` (see `public/fonts/README.md`) to avoid runtime CDN loading.
+
+## 📘 Documentation
+- 功能设计文档：`docs/功能设计文档.md`
 
 ## 📄 License
 MIT License - Developed for the modern engineer.

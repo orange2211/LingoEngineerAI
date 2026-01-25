@@ -1,6 +1,6 @@
 
-import { GoogleGenAI, Type, Modality } from "@google/genai";
-import { TranslationResult, WordDetail } from "../types";
+import { GoogleGenAI, Type, Modality } from '@google/genai';
+import { TranslationEngine, TranslationResult, WordDetail } from '@/types';
 
 // Helper for decoding base64 audio data
 const decode = (base64: string) => {
@@ -54,9 +54,10 @@ const wordSchema = {
 
 export const translateText = async (
   text: string,
-  engine: string
+  engine: TranslationEngine
 ): Promise<TranslationResult> => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
+  const ai = new GoogleGenAI({ apiKey });
   
   let engineStyle = "";
   switch(engine) {
@@ -112,7 +113,8 @@ export const translateText = async (
 };
 
 export const analyzeSingleWord = async (word: string): Promise<WordDetail | null> => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
+  const ai = new GoogleGenAI({ apiKey });
   const prompt = `Provide detailed technical analysis for word: "${word}". Include complexity (1-5) and relevant tags.`;
 
   const response = await ai.models.generateContent({
@@ -137,7 +139,8 @@ export const editImageWithPrompt = async (
   prompt: string,
   mimeType: string
 ): Promise<string> => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
+  const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash-image',
     contents: {
@@ -162,7 +165,8 @@ export const editImageWithPrompt = async (
 };
 
 export const speakWord = async (text: string): Promise<void> => {
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
+  const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
     model: "gemini-2.5-flash-preview-tts",
     contents: [{ parts: [{ text: `Say clearly: ${text}` }] }],
