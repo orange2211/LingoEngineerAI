@@ -7,7 +7,7 @@
 <a name="english"></a>
 
 ## 🌐 Overview
-**LingoEngineer AI** is a professional communication and learning hub designed specifically for software engineers interacting with global clients. It leverages the **Google Gemini 3 API** to provide context-aware translations and deep technical term analysis.
+**LingoEngineer AI** is a professional communication and learning hub designed specifically for software engineers interacting with global clients. It integrates **Gemini / GLM / Qwen** for context-aware translations and deep technical term analysis, and ships as a **Tauri desktop client** with local SQLite storage.
 
 ### 🌟 Key Features
 - **Persistent Translation Experience**: Optimized state management ensures that your translation inputs and results are never lost when switching between app views (Translation, Vocabulary, Settings).
@@ -32,7 +32,7 @@
 <a name="chinese"></a>
 
 ## 🌐 项目简介
-**LingoEngineer AI** 是专为需要与海外客户沟通的软件工程师设计的专业翻译与学习平台。它利用 **Google Gemini 3 API** 提供具备上下文意识的技术翻译和深度的技术词汇分析。
+**LingoEngineer AI** 是专为需要与海外客户沟通的软件工程师设计的专业翻译与学习平台。它集成 **Gemini / GLM / 通义千问** 提供上下文感知的技术翻译与术语分析，并提供 **Tauri 桌面客户端** + 本地 SQLite 存储。
 
 ### 🌟 核心功能
 - **持久化翻译体验**：通过优化的状态管理逻辑（State Lifting），确保在不同功能模块（翻译、生词本、设置）之间切换时，翻译内容和结果永不丢失。
@@ -58,8 +58,13 @@
 2. **Environment**: Configure API keys in `.env.local` or in the Settings screen.
 3. **Web Dev**: `npm run dev` then open `http://localhost:3000`
 4. **Desktop Dev**: `npm run tauri:dev`
-5. **SQLite**: By default, the app creates a local database in the OS app data dir. Override with `VITE_DB_PATH` in `.env.local`.
-6. **Fonts**: Place local font files under `public/fonts/` (see `public/fonts/README.md`) to avoid runtime CDN loading.
+5. **Desktop Build**: `npm run tauri:build`
+6. **SQLite**: Choose a local `.db/.sqlite` file on the login screen or in Settings. The app auto-initializes tables and rebuilds missing tables.
+7. **Fonts**: Place local font files under `public/fonts/` (see `public/fonts/README.md`) to avoid runtime CDN loading.
+
+### Cross-platform packaging
+- **macOS (Apple Silicon)**: `npm run tauri:build`
+- **Windows**: build on a Windows machine or CI with MSVC; run `npm run tauri:build:win`
 
 ## 📘 Documentation
 - 功能设计文档：`docs/功能设计文档.md`

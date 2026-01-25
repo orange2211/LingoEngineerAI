@@ -87,7 +87,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ChatLineSquare, Cpu, MagicStick } from '@element-plus/icons-vue';
 import { i18n, Language, TranslationEngine } from '@/types';
-import { save } from '@tauri-apps/api/dialog';
+import { open } from '@tauri-apps/api/dialog';
 import { SETTINGS_KEYS, getDbPath, getSetting, initStorage, isTauriApp, setDbPath, setSetting } from '@/services/storage';
 
 const props = defineProps<{
@@ -165,9 +165,13 @@ const updateLang = (value: Language) => {
 
 const chooseDbPath = async () => {
   if (!canChooseDb.value) return;
-  const file = await save({
+  const selection = await open({
+    multiple: false,
+    directory: false,
     filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }],
   });
+  if (!selection) return;
+  const file = Array.isArray(selection) ? selection[0] : selection;
   if (!file) return;
   await setDbPath(file);
   dbPath.value = await getDbPath();

@@ -33,6 +33,7 @@
         </div>
         <div class="auth-footnote">
           <span class="badge">{{ t.secureConnection }}</span>
+          <div class="version-text">v{{ appVersion }}</div>
         </div>
       </div>
     </div>
@@ -75,6 +76,7 @@
             <span>{{ t.logout }}</span>
           </button>
         </div>
+        <div class="nav-version">v{{ appVersion }}</div>
       </aside>
 
       <main class="main-content">
@@ -152,7 +154,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import { save } from '@tauri-apps/api/dialog';
+import { open } from '@tauri-apps/api/dialog';
 import {
   ArrowRight,
   Compass,
@@ -196,6 +198,7 @@ const storageReady = ref(false);
 const dbPath = ref<string | null>(null);
 
 const t = computed(() => i18n[lang.value]);
+const appVersion = __APP_VERSION__ || '1.0.0-beta';
 const dbPathLabel = computed(() => dbPath.value || (lang.value === 'zh' ? '默认应用目录' : 'Default app data'));
 const canChooseDb = computed(() => isTauriApp());
 const locale = computed(() => (lang.value === 'zh' ? zhCn : en));
@@ -275,9 +278,13 @@ const chooseDbPath = async () => {
     ElMessage.warning(lang.value === 'zh' ? '仅桌面客户端可修改数据库路径。' : 'Database path can only be changed in the desktop app.');
     return;
   }
-  const file = await save({
+  const selection = await open({
+    multiple: false,
+    directory: false,
     filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }],
   });
+  if (!selection) return;
+  const file = Array.isArray(selection) ? selection[0] : selection;
   if (!file) return;
   await setDbPath(file);
   await loadFromStorage();
@@ -469,6 +476,10 @@ const handleLogin = () => {
 
 .auth-footnote {
   margin-top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
 }
 
 .side-nav {
@@ -550,6 +561,18 @@ const handleLogin = () => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.nav-version {
+  margin-top: 14px;
+  font-size: 11px;
+  color: var(--app-muted);
+  text-align: center;
+}
+
+.version-text {
+  font-size: 11px;
+  color: var(--app-muted);
 }
 
 .nav-ghost {

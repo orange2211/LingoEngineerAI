@@ -14,8 +14,7 @@ export const isTauriApp = () => typeof window !== 'undefined' && !!(window as an
 
 export const initStorage = async (): Promise<void> => {
   if (!isTauriApp()) return;
-  const dbPath = import.meta.env.VITE_DB_PATH || null;
-  await invoke('init_database', { path: dbPath });
+  await invoke('init_database', { path: null });
 };
 
 export const getSetting = async (key: string): Promise<string | null> => {

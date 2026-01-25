@@ -105,6 +105,63 @@ fn init_schema(conn: &Connection) -> Result<(), String> {
   .map_err(|e| e.to_string())
 }
 
+fn table_exists(conn: &Connection, name: &str) -> Result<bool, String> {
+  let mut stmt = conn
+    .prepare("SELECT COUNT(1) FROM sqlite_master WHERE type = 'table' AND name = ?1")
+    .map_err(|e| e.to_string())?;
+  let count: i64 = stmt.query_row(params![name], |row| row.get(0)).map_err(|e| e.to_string())?;
+  Ok(count > 0)
+}
+
+fn table_columns(conn: &Connection, name: &str) -> Result<Vec<String>, String> {
+  let sql = format!("PRAGMA table_info({})", name);
+  let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
+  let rows = stmt
+    .query_map([], |row| row.get::<_, String>(1))
+    .map_err(|e| e.to_string())?;
+  let mut cols = Vec::new();
+  for row in rows {
+    cols.push(row.map_err(|e| e.to_string())?);
+  }
+  Ok(cols)
+}
+
+fn columns_ok(conn: &Connection, name: &str, expected: &[&str]) -> Result<bool, String> {
+  let cols = table_columns(conn, name)?;
+  Ok(expected.iter().all(|col| cols.contains(&col.to_string())))
+}
+
+fn ensure_schema(conn: &Connection) -> Result<(), String> {
+  let settings_expected = ["key", "value"];
+  let vocab_expected = [
+    "word",
+    "phonetic",
+    "definition",
+    "example",
+    "translation",
+    "complexity",
+    "proficiency",
+    "tags",
+    "saved_at",
+  ];
+
+  let settings_ok = table_exists(conn, "settings")? && columns_ok(conn, "settings", &settings_expected)?;
+  let vocab_ok = table_exists(conn, "vocabulary")? && columns_ok(conn, "vocabulary", &vocab_expected)?;
+
+  if !settings_ok {
+    conn
+      .execute("DROP TABLE IF EXISTS settings", [])
+      .map_err(|e| e.to_string())?;
+  }
+  if !vocab_ok {
+    conn
+      .execute("DROP TABLE IF EXISTS vocabulary", [])
+      .map_err(|e| e.to_string())?;
+  }
+
+  init_schema(conn)
+}
+
 fn get_state_path(state: &State<AppState>) -> Result<PathBuf, String> {
   state
     .db_path
@@ -119,7 +176,7 @@ fn init_database(path: Option<String>, state: State<AppState>, app: AppHandle) -
   let db_path = resolve_db_path(&app, path)?;
   ensure_parent_dir(&db_path)?;
   let conn = open_connection(&db_path)?;
-  init_schema(&conn)?;
+  ensure_schema(&conn)?;
   if let Some(path) = db_path.to_str() {
     let mut config = load_config(&app);
     config.db_path = Some(path.to_string());
@@ -143,7 +200,7 @@ fn set_db_path(path: String, state: State<AppState>, app: AppHandle) -> Result<S
   let db_path = resolve_db_path(&app, Some(path))?;
   ensure_parent_dir(&db_path)?;
   let conn = open_connection(&db_path)?;
-  init_schema(&conn)?;
+  ensure_schema(&conn)?;
   let mut config = load_config(&app);
   config.db_path = Some(db_path.to_string_lossy().to_string());
   save_config(&app, &config)?;
@@ -293,7 +350,7 @@ fn main() {
       let db_path = resolve_db_path(&app.handle(), None)?;
       ensure_parent_dir(&db_path)?;
       let conn = open_connection(&db_path)?;
-      init_schema(&conn)?;
+      ensure_schema(&conn)?;
       *state
         .db_path
         .lock()

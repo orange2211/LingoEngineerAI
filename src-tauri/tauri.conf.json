@@ -7,15 +7,20 @@
   },
   "package": {
     "productName": "LingoEngineer AI",
-    "version": "0.0.0"
+    "version": "1.0.0-beta"
   },
   "tauri": {
     "bundle": {
+      "active": true,
+      "targets": [
+        "app",
+        "dmg"
+      ],
       "identifier": "com.lingoengineer.ai",
       "icon": [
-        "icons/icon.png",
+        "icons/icon.icns",
         "icons/icon.ico",
-        "icons/icon.icns"
+        "icons/icon.png"
       ]
     },
     "windows": [
@@ -27,7 +32,7 @@
     ],
     "allowlist": {
       "dialog": {
-        "save": true
+        "open": true
       }
     },
     "security": {
