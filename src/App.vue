@@ -94,6 +94,7 @@
             v-else-if="activeView === 'vocabulary'"
             :vocabulary="vocabulary"
             :lang="lang"
+            :engine="engine"
             @remove-word="removeFromVocabulary"
             @update-proficiency="updateProficiency"
           />
@@ -161,9 +162,11 @@ import { i18n, Language, TranslationEngine, TranslationResult, ViewState, WordDe
 const isLoggedIn = ref<boolean>(localStorage.getItem('lingo_logged_in') === 'true');
 const activeView = ref<ViewState>('translate');
 const vocabulary = ref<WordDetail[]>([]);
-const engine = ref<TranslationEngine>(
-  (localStorage.getItem('lingo_engine') as TranslationEngine) || 'gemini',
-);
+const storedEngine = localStorage.getItem('lingo_engine');
+const initialEngine: TranslationEngine = storedEngine === 'gemini' || storedEngine === 'glm' || storedEngine === 'qwen'
+  ? storedEngine
+  : 'gemini';
+const engine = ref<TranslationEngine>(initialEngine);
 const lang = ref<Language>((localStorage.getItem('lingo_lang') as Language) || 'en');
 
 const transInput = ref('');
@@ -209,12 +212,10 @@ const headerTitle = computed(() => {
 
 const engineLabel = computed(() => {
   switch (engine.value) {
-    case 'google':
-      return 'Google Translate';
-    case 'baidu':
-      return 'Baidu Fanyi';
-    case 'youdao':
-      return 'Youdao';
+    case 'glm':
+      return 'GLM-4.7';
+    case 'qwen':
+      return 'Tongyi Qwen';
     default:
       return 'Gemini Pro';
   }

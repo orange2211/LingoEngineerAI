@@ -1,5 +1,5 @@
 
-export type TranslationEngine = 'google' | 'baidu' | 'youdao' | 'gemini';
+export type TranslationEngine = 'gemini' | 'glm' | 'qwen';
 export type Language = 'en' | 'zh';
 
 export interface WordDetail {
@@ -66,6 +66,11 @@ export const i18n = {
     accountSub: 'Configure engines and language.',
     engine: 'Translation Engine',
     engineSub: 'Select the core API for technical translations.',
+    apiKeys: 'API Keys',
+    apiKeysSub: 'Stored locally in your browser. Leave blank to use env defaults.',
+    geminiKey: 'Gemini API Key',
+    glmKey: 'GLM API Key',
+    qwenKey: 'Qwen API Key',
     lang: 'Language',
     langSub: 'Switch interface between English and Chinese.',
     enterprise: 'Enterprise API Mode',
@@ -133,6 +138,11 @@ export const i18n = {
     accountSub: '配置翻译引擎与界面语言。',
     engine: '翻译引擎',
     engineSub: '选择用于技术翻译的核心 API。',
+    apiKeys: 'API Key',
+    apiKeysSub: '仅保存在本地浏览器，可留空使用环境变量。',
+    geminiKey: 'Gemini API Key',
+    glmKey: 'GLM API Key',
+    qwenKey: '通义千问 API Key',
     lang: '界面语言',
     langSub: '切换中英文界面显示。',
     enterprise: '企业 API 模式',

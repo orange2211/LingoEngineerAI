@@ -91,7 +91,7 @@
               <h3>{{ selectedWord.word }}</h3>
               <div class="detail-phonetic">
                 <span>{{ selectedWord.phonetic }}</span>
-                <el-button circle size="small" @click="speakWord(selectedWord.word)">
+                <el-button circle size="small" @click="speakWord(selectedWord.word, props.engine)">
                   <el-icon><Microphone /></el-icon>
                 </el-button>
               </div>
@@ -182,7 +182,7 @@ const handleManualLookup = async () => {
   if (!lookupQuery.value.trim()) return;
   isLookingUp.value = true;
   try {
-    const wordDetail = await analyzeSingleWord(lookupQuery.value);
+    const wordDetail = await analyzeSingleWord(lookupQuery.value, props.engine);
     if (wordDetail) {
       const updatedWords = props.result?.words ? [...props.result.words] : [];
       if (!updatedWords.find((w) => w.word.toLowerCase() === wordDetail.word.toLowerCase())) {

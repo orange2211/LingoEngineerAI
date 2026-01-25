@@ -71,7 +71,7 @@
             <h3>{{ word.word }}</h3>
             <div class="phonetic">
               <span>{{ word.phonetic }}</span>
-              <el-button circle size="small" @click="speakWord(word.word)">
+              <el-button circle size="small" @click="speakWord(word.word, props.engine)">
                 <el-icon><Microphone /></el-icon>
               </el-button>
             </div>
@@ -120,11 +120,12 @@
 import { computed, ref } from 'vue';
 import { Delete, Microphone, Search } from '@element-plus/icons-vue';
 import { speakWord } from '@/services/geminiService';
-import { i18n, Language, WordDetail } from '@/types';
+import { i18n, Language, TranslationEngine, WordDetail } from '@/types';
 
 const props = defineProps<{
   vocabulary: WordDetail[];
   lang: Language;
+  engine: TranslationEngine;
 }>();
 
 const emit = defineEmits<{

@@ -2,6 +2,30 @@
 import { GoogleGenAI, Type, Modality } from '@google/genai';
 import { TranslationEngine, TranslationResult, WordDetail } from '@/types';
 
+const STORAGE_KEYS = {
+  gemini: 'lingo_api_key_gemini',
+  glm: 'lingo_api_key_glm',
+  qwen: 'lingo_api_key_qwen',
+};
+
+const env = import.meta.env as Record<string, string | undefined>;
+const isDev = import.meta.env.DEV;
+const GLM_ENDPOINT = 'https://open.bigmodel.cn/api/paas/v4/chat/completions';
+const QWEN_ENDPOINT = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions';
+const DEFAULT_GLM_MODEL = env.VITE_GLM_MODEL || 'glm-4';
+const DEFAULT_QWEN_MODEL = env.VITE_QWEN_MODEL || 'qwen-plus';
+const GLM_TTS_ENDPOINT = env.VITE_GLM_TTS_ENDPOINT
+  || (isDev ? '/api/glm/tts' : 'https://open.bigmodel.cn/api/paas/v4/audio/speech');
+const QWEN_TTS_ENDPOINT = env.VITE_QWEN_TTS_ENDPOINT
+  || (isDev ? '/api/qwen/tts' : 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation');
+const DEFAULT_GLM_TTS_MODEL = env.VITE_GLM_TTS_MODEL || 'glm-tts';
+const DEFAULT_QWEN_TTS_MODEL = env.VITE_QWEN_TTS_MODEL || 'qwen3-tts-flash';
+const DEFAULT_GLM_TTS_VOICE = env.VITE_GLM_TTS_VOICE || 'tongtong';
+const DEFAULT_QWEN_TTS_VOICE = env.VITE_QWEN_TTS_VOICE || 'Cherry';
+const DEFAULT_QWEN_TTS_LANGUAGE = env.VITE_QWEN_TTS_LANGUAGE || '';
+const DEFAULT_GLM_TTS_FORMAT = env.VITE_GLM_TTS_FORMAT || 'wav';
+const DEFAULT_TTS_FORMAT = env.VITE_TTS_FORMAT || 'mp3';
+
 // Helper for decoding base64 audio data
 const decode = (base64: string) => {
   const binaryString = atob(base64);
@@ -52,43 +76,268 @@ const wordSchema = {
   required: ["word", "phonetic", "definition", "example", "translation", "complexity", "proficiency", "tags"],
 };
 
-export const translateText = async (
-  text: string,
-  engine: TranslationEngine
-): Promise<TranslationResult> => {
-  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
-  const ai = new GoogleGenAI({ apiKey });
-  
-  let engineStyle = "";
-  switch(engine) {
-    case 'google':
-      engineStyle = "Focus on extreme precision, high literal accuracy, and standardized industry terminology.";
-      break;
-    case 'baidu':
-      engineStyle = "Focus on natural Chinese technical phrasing and local software developer jargon. Use terms common in the Chinese tech industry (e.g., '面向对象' for OOP).";
-      break;
-    case 'youdao':
-      engineStyle = "Provide a detailed, dictionary-like translation with structural clarity and grammatical emphasis.";
-      break;
+const engineStyles: Record<TranslationEngine, string> = {
+  gemini: 'Balance technical reasoning with context-aware clarity for collaboration.',
+  glm: 'Prioritize precise technical terminology with concise Chinese phrasing.',
+  qwen: 'Deliver fluent Chinese output with clear, consistent technical terms.',
+};
+
+const readEnvKey = (keys: string[]) => {
+  for (const key of keys) {
+    if (env[key]) return env[key] as string;
+  }
+  return '';
+};
+
+const readStoredKey = (storageKey: string, envKeys: string[]) => {
+  let stored = '';
+  try {
+    stored = localStorage.getItem(storageKey) || '';
+  } catch (error) {
+    console.warn('Failed to read local API key', error);
+  }
+  return stored || readEnvKey(envKeys);
+};
+
+const getApiKey = (engine: TranslationEngine) => {
+  switch (engine) {
+    case 'glm':
+      return readStoredKey(STORAGE_KEYS.glm, ['VITE_GLM_API_KEY']);
+    case 'qwen':
+      return readStoredKey(STORAGE_KEYS.qwen, ['VITE_QWEN_API_KEY', 'VITE_DASHSCOPE_API_KEY']);
     default:
-      engineStyle = "Balance technical reasoning with context-aware intelligence, prioritizing clarity for international collaboration.";
+      return readStoredKey(STORAGE_KEYS.gemini, ['VITE_GEMINI_API_KEY', 'VITE_API_KEY', 'API_KEY', 'GEMINI_API_KEY']);
+  }
+};
+
+const safeJsonParse = <T>(text: string): T | null => {
+  const trimmed = text.trim();
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch (error) {
+    const start = trimmed.indexOf('{');
+    const end = trimmed.lastIndexOf('}');
+    if (start !== -1 && end !== -1 && end > start) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1)) as T;
+      } catch (innerError) {
+        console.warn('Failed to parse JSON response', innerError);
+      }
+    }
+    console.warn('Failed to parse JSON response', error);
+  }
+  return null;
+};
+
+const buildTranslationPrompt = (text: string, engine: TranslationEngine) => {
+  return [
+    'Translate the following technical text to Chinese.',
+    `Translation Persona: You are the intelligent core of the ${engine} engine.`,
+    `Style Instruction: ${engineStyles[engine]}`,
+    'Return ONLY valid JSON with the schema:',
+    '{"translatedText":"...","detectedLanguage":"...","words":[{"word":"...","phonetic":"...","definition":"...","example":"...","translation":"...","complexity":1,"proficiency":1,"tags":["..."]}]}',
+    'For each word, "phonetic" must be non-empty. Use IPA for English words and pinyin for Chinese words.',
+    'Pick 5-8 key technical words from the source text.',
+    `Text: """${text}"""`,
+  ].join('\n');
+};
+
+const buildWordPrompt = (word: string) => {
+  return [
+    'Provide detailed technical analysis for the given word.',
+    'Return ONLY valid JSON with the schema:',
+    '{"word":"...","phonetic":"...","definition":"...","example":"...","translation":"...","complexity":1,"proficiency":1,"tags":["..."]}',
+    'The "phonetic" field must be non-empty. Use IPA for English words and pinyin for Chinese words.',
+    `Word: "${word}"`,
+  ].join('\n');
+};
+
+const base64UrlEncode = (input: string) => {
+  return btoa(input).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+const base64UrlEncodeBytes = (bytes: Uint8Array) => {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return base64UrlEncode(binary);
+};
+
+const hmacSha256Base64Url = async (data: string, secret: string) => {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(data));
+  return base64UrlEncodeBytes(new Uint8Array(signature));
+};
+
+const createZhipuAuthToken = async (apiKey: string) => {
+  const parts = apiKey.split('.');
+  if (parts.length !== 2) return apiKey;
+  if (!crypto?.subtle) return apiKey;
+  const [apiId, secret] = parts;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const header = { alg: 'HS256', sign_type: 'SIGN', typ: 'JWT' };
+  const payload = { api_key: apiId, exp: timestamp + 600, timestamp };
+  const unsigned = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(JSON.stringify(payload))}`;
+  const signature = await hmacSha256Base64Url(unsigned, secret);
+  return `${unsigned}.${signature}`;
+};
+
+const fetchChatCompletion = async (
+  endpoint: string,
+  apiKey: string,
+  payload: Record<string, unknown>,
+) => {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`API request failed: ${message}`);
   }
 
-  const prompt = `Translate the following technical text to Chinese. 
-  Translation Persona: You are the intelligent core of the ${engine} engine.
-  Style Instruction: ${engineStyle}
-  
-  Text to translate: "${text}"
-  
-  Task: 
-  1. Provide the translation.
-  2. Identify 5-8 key technical words and analyze them deeply including complexity (1-5) and specific tags.`;
+  return response.json();
+};
+
+type AudioPayload = { buffer: ArrayBuffer; mimeType: string } | { base64: string; mimeType: string };
+
+const resolveAudioMimeType = (format?: string, contentType?: string) => {
+  if (contentType && contentType.startsWith('audio/')) {
+    return contentType.split(';')[0];
+  }
+  if (!format) return 'audio/mpeg';
+  const lower = format.toLowerCase();
+  switch (lower) {
+    case 'wav':
+      return 'audio/wav';
+    case 'ogg':
+      return 'audio/ogg';
+    case 'pcm':
+      return 'audio/pcm';
+    default:
+      return 'audio/mpeg';
+  }
+};
+
+const resolveAudioFromJson = (data: any): { base64: string; mimeType: string } | null => {
+  if (!data) return null;
+  if (typeof data.audio === 'string') {
+    return { base64: data.audio, mimeType: resolveAudioMimeType(data.format, data.mime_type) };
+  }
+  if (typeof data.data === 'string') {
+    return { base64: data.data, mimeType: resolveAudioMimeType(data.format, data.mime_type) };
+  }
+  if (typeof data.output?.audio === 'string') {
+    return { base64: data.output.audio, mimeType: resolveAudioMimeType(data.output.format, data.output.mime_type) };
+  }
+  if (typeof data.output?.audio?.data === 'string' && data.output.audio.data) {
+    return { base64: data.output.audio.data, mimeType: resolveAudioMimeType(data.output.audio.format, data.output.audio.mime_type) };
+  }
+  const choiceAudio = data.choices?.[0]?.audio || data.choices?.[0]?.message?.audio;
+  if (typeof choiceAudio?.data === 'string') {
+    return { base64: choiceAudio.data, mimeType: resolveAudioMimeType(choiceAudio.format, choiceAudio.mime_type) };
+  }
+  return null;
+};
+
+const resolveAudioUrlFromJson = (data: any): string | null => {
+  if (!data) return null;
+  if (typeof data.output?.audio?.url === 'string') return data.output.audio.url;
+  if (typeof data.output?.url === 'string') return data.output.url;
+  if (typeof data.output?.audio_url === 'string') return data.output.audio_url;
+  if (typeof data.url === 'string') return data.url;
+  return null;
+};
+
+const playAudioPayload = async (payload: AudioPayload) => {
+  if ('buffer' in payload) {
+    const blob = new Blob([payload.buffer], { type: payload.mimeType || 'audio/mpeg' });
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.addEventListener('ended', () => URL.revokeObjectURL(url));
+    await audio.play();
+    return;
+  }
+  const audio = new Audio(`data:${payload.mimeType || 'audio/mpeg'};base64,${payload.base64}`);
+  await audio.play();
+};
+
+const fetchAudioSpeech = async (
+  endpoint: string,
+  apiKey: string,
+  payload: Record<string, unknown>,
+): Promise<AudioPayload> => {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const message = await response.text();
+    throw new Error(`API request failed: ${message}`);
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    const data = await response.json();
+    const audioPayload = resolveAudioFromJson(data);
+    if (!audioPayload) {
+      const audioUrl = resolveAudioUrlFromJson(data);
+      if (audioUrl) {
+        const audioResponse = await fetch(audioUrl);
+        if (!audioResponse.ok) {
+          throw new Error('Failed to fetch audio url.');
+        }
+        const audioBuffer = await audioResponse.arrayBuffer();
+        const audioType = audioResponse.headers.get('content-type') || undefined;
+        return { buffer: audioBuffer, mimeType: resolveAudioMimeType(undefined, audioType) };
+      }
+      throw new Error('No audio data in response.');
+    }
+    return audioPayload;
+  }
+
+  const buffer = await response.arrayBuffer();
+  return { buffer, mimeType: resolveAudioMimeType(undefined, contentType) };
+};
+
+const resolveQwenLanguageType = (text: string) => {
+  if (DEFAULT_QWEN_TTS_LANGUAGE) return DEFAULT_QWEN_TTS_LANGUAGE;
+  const hasCjk = /[\u4e00-\u9fff]/.test(text);
+  return hasCjk ? 'Chinese' : 'English';
+};
+
+const translateWithGemini = async (
+  text: string,
+  engine: TranslationEngine,
+): Promise<TranslationResult> => {
+  const apiKey = getApiKey('gemini');
+  if (!apiKey) throw new Error('Missing Gemini API key');
+  const ai = new GoogleGenAI({ apiKey });
+  const prompt = buildTranslationPrompt(text, engine);
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
     contents: prompt,
     config: {
-      responseMimeType: "application/json",
+      responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
         properties: {
@@ -99,39 +348,259 @@ export const translateText = async (
             items: wordSchema,
           },
         },
-        required: ["translatedText", "detectedLanguage"],
+        required: ['translatedText', 'detectedLanguage'],
       },
     },
   });
 
-  try {
-    return JSON.parse(response.text.trim()) as TranslationResult;
-  } catch (e) {
-    console.error("Failed to parse Gemini response", e);
-    return { translatedText: "Translation failed.", detectedLanguage: "en" };
+  const parsed = safeJsonParse<TranslationResult>(response.text || '');
+  if (!parsed) {
+    return { translatedText: 'Translation failed.', detectedLanguage: 'en' };
+  }
+  return parsed;
+};
+
+const translateWithOpenAiCompatible = async (
+  text: string,
+  engine: TranslationEngine,
+  endpoint: string,
+  model: string,
+  authToken: string,
+): Promise<TranslationResult> => {
+  const prompt = buildTranslationPrompt(text, engine);
+  const data = await fetchChatCompletion(endpoint, authToken, {
+    model,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.2,
+  });
+  const content = data?.choices?.[0]?.message?.content || '';
+  const parsed = safeJsonParse<TranslationResult>(content);
+  if (!parsed) {
+    return { translatedText: content || 'Translation failed.', detectedLanguage: 'en' };
+  }
+  return parsed;
+};
+
+export const translateText = async (
+  text: string,
+  engine: TranslationEngine,
+): Promise<TranslationResult> => {
+  switch (engine) {
+    case 'glm': {
+      const apiKey = getApiKey('glm');
+      if (!apiKey) throw new Error('Missing GLM API key');
+      const authToken = await createZhipuAuthToken(apiKey);
+      const result = await translateWithOpenAiCompatible(text, engine, GLM_ENDPOINT, DEFAULT_GLM_MODEL, authToken);
+      return ensureWordPhonetics(result, engine);
+    }
+    case 'qwen': {
+      const apiKey = getApiKey('qwen');
+      if (!apiKey) throw new Error('Missing Qwen API key');
+      const result = await translateWithOpenAiCompatible(text, engine, QWEN_ENDPOINT, DEFAULT_QWEN_MODEL, apiKey);
+      return ensureWordPhonetics(result, engine);
+    }
+    default:
+      return ensureWordPhonetics(await translateWithGemini(text, engine), engine);
   }
 };
 
-export const analyzeSingleWord = async (word: string): Promise<WordDetail | null> => {
-  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
+const analyzeWithGemini = async (word: string): Promise<WordDetail | null> => {
+  const apiKey = getApiKey('gemini');
+  if (!apiKey) throw new Error('Missing Gemini API key');
   const ai = new GoogleGenAI({ apiKey });
-  const prompt = `Provide detailed technical analysis for word: "${word}". Include complexity (1-5) and relevant tags.`;
+  const prompt = buildWordPrompt(word);
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
     contents: prompt,
     config: {
-      responseMimeType: "application/json",
+      responseMimeType: 'application/json',
       responseSchema: wordSchema,
     },
   });
 
-  try {
-    return JSON.parse(response.text.trim()) as WordDetail;
-  } catch (e) {
-    console.error("Failed to analyze word", e);
-    return null;
+  const parsed = safeJsonParse<WordDetail>(response.text || '');
+  if (!parsed) return null;
+  return parsed;
+};
+
+const analyzeWithOpenAiCompatible = async (
+  word: string,
+  endpoint: string,
+  model: string,
+  authToken: string,
+): Promise<WordDetail | null> => {
+  const prompt = buildWordPrompt(word);
+  const data = await fetchChatCompletion(endpoint, authToken, {
+    model,
+    messages: [{ role: 'user', content: prompt }],
+    temperature: 0.2,
+  });
+  const content = data?.choices?.[0]?.message?.content || '';
+  return safeJsonParse<WordDetail>(content);
+};
+
+const ensureWordPhonetics = async (
+  result: TranslationResult,
+  engine: TranslationEngine,
+): Promise<TranslationResult> => {
+  if (!result.words?.length) return result;
+  const needsPhonetic = result.words.some((word) => !word.phonetic || !word.phonetic.trim());
+  if (!needsPhonetic) return result;
+
+  const enriched = await Promise.all(result.words.map(async (word) => {
+    if (word.phonetic && word.phonetic.trim()) return word;
+    try {
+      const detail = await analyzeSingleWord(word.word, engine);
+      if (!detail) return word;
+      return {
+        ...word,
+        ...detail,
+        translation: detail.translation || word.translation,
+        phonetic: detail.phonetic || word.phonetic,
+      };
+    } catch (error) {
+      console.warn('Failed to enrich phonetic', error);
+      return word;
+    }
+  }));
+
+  return { ...result, words: enriched };
+};
+
+export const analyzeSingleWord = async (
+  word: string,
+  engine: TranslationEngine,
+): Promise<WordDetail | null> => {
+  switch (engine) {
+    case 'glm': {
+      const apiKey = getApiKey('glm');
+      if (!apiKey) throw new Error('Missing GLM API key');
+      const authToken = await createZhipuAuthToken(apiKey);
+      return analyzeWithOpenAiCompatible(word, GLM_ENDPOINT, DEFAULT_GLM_MODEL, authToken);
+    }
+    case 'qwen': {
+      const apiKey = getApiKey('qwen');
+      if (!apiKey) throw new Error('Missing Qwen API key');
+      return analyzeWithOpenAiCompatible(word, QWEN_ENDPOINT, DEFAULT_QWEN_MODEL, apiKey);
+    }
+    default:
+      return analyzeWithGemini(word);
   }
+};
+
+const speakWithBrowser = (text: string) => {
+  if ('speechSynthesis' in window) {
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = 'en-US';
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+  } else {
+    console.warn('speechSynthesis unavailable.');
+  }
+};
+
+const speakWithGemini = async (text: string, apiKey: string) => {
+  const ai = new GoogleGenAI({ apiKey });
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.5-flash-preview-tts',
+    contents: [{ parts: [{ text: `Say clearly: ${text}` }] }],
+    config: {
+      responseModalities: [Modality.AUDIO],
+      speechConfig: {
+        voiceConfig: {
+          prebuiltVoiceConfig: { voiceName: 'Kore' },
+        },
+      },
+    },
+  });
+
+  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!base64Audio) return;
+
+  const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
+  const audioBuffer = await decodeAudioData(decode(base64Audio), audioCtx, 24000, 1);
+  const source = audioCtx.createBufferSource();
+  source.buffer = audioBuffer;
+  source.connect(audioCtx.destination);
+  source.start();
+};
+
+const speakWithOpenAiCompatible = async (
+  text: string,
+  endpoint: string,
+  model: string,
+  apiKey: string,
+  voice: string,
+) => {
+  const primaryPayload = {
+    model,
+    input: text,
+    voice,
+    response_format: DEFAULT_TTS_FORMAT,
+  };
+  try {
+    const audioPayload = await fetchAudioSpeech(endpoint, apiKey, primaryPayload);
+    await playAudioPayload(audioPayload);
+    return;
+  } catch (error) {
+    console.warn('TTS request failed, retrying with alternate payload', error);
+  }
+  const fallbackPayload = {
+    model,
+    text,
+    voice,
+    response_format: DEFAULT_TTS_FORMAT,
+  };
+  const audioPayload = await fetchAudioSpeech(endpoint, apiKey, fallbackPayload);
+  await playAudioPayload(audioPayload);
+};
+
+const speakWithGlmTts = async (
+  text: string,
+  apiKey: string,
+) => {
+  const payload = {
+    model: DEFAULT_GLM_TTS_MODEL,
+    input: text,
+    voice: DEFAULT_GLM_TTS_VOICE,
+    response_format: DEFAULT_GLM_TTS_FORMAT,
+  };
+  const audioPayload = await fetchAudioSpeech(GLM_TTS_ENDPOINT, apiKey, payload);
+  await playAudioPayload(audioPayload);
+};
+
+const speakWithDashscopeTts = async (
+  text: string,
+  apiKey: string,
+) => {
+  const languageType = resolveQwenLanguageType(text);
+  const payload = {
+    model: DEFAULT_QWEN_TTS_MODEL,
+    input: {
+      text,
+      voice: DEFAULT_QWEN_TTS_VOICE,
+      language_type: languageType,
+    },
+  };
+  try {
+    const audioPayload = await fetchAudioSpeech(QWEN_TTS_ENDPOINT, apiKey, payload);
+    await playAudioPayload(audioPayload);
+    return;
+  } catch (error) {
+    console.warn('DashScope TTS payload failed, retrying with parameters payload', error);
+  }
+  const fallbackPayload = {
+    model: DEFAULT_QWEN_TTS_MODEL,
+    input: { text },
+    parameters: {
+      voice: DEFAULT_QWEN_TTS_VOICE,
+      language_type: languageType,
+      format: DEFAULT_TTS_FORMAT,
+    },
+  };
+  const audioPayload = await fetchAudioSpeech(QWEN_TTS_ENDPOINT, apiKey, fallbackPayload);
+  await playAudioPayload(audioPayload);
 };
 
 export const editImageWithPrompt = async (
@@ -139,7 +608,8 @@ export const editImageWithPrompt = async (
   prompt: string,
   mimeType: string
 ): Promise<string> => {
-  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
+  const apiKey = getApiKey('gemini');
+  if (!apiKey) throw new Error('Missing Gemini API key');
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash-image',
@@ -164,29 +634,38 @@ export const editImageWithPrompt = async (
   throw new Error("No image generated");
 };
 
-export const speakWord = async (text: string): Promise<void> => {
-  const apiKey = import.meta.env.VITE_API_KEY || import.meta.env.API_KEY || import.meta.env.GEMINI_API_KEY || '';
-  const ai = new GoogleGenAI({ apiKey });
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash-preview-tts",
-    contents: [{ parts: [{ text: `Say clearly: ${text}` }] }],
-    config: {
-      responseModalities: [Modality.AUDIO],
-      speechConfig: {
-        voiceConfig: {
-          prebuiltVoiceConfig: { voiceName: 'Kore' },
-        },
-      },
-    },
-  });
+export const speakWord = async (text: string, engine: TranslationEngine): Promise<void> => {
+  const geminiKey = getApiKey('gemini');
+  try {
+    if (engine === 'glm') {
+      const apiKey = getApiKey('glm');
+      if (apiKey) {
+        const authToken = await createZhipuAuthToken(apiKey);
+        await speakWithGlmTts(text, authToken);
+        return;
+      }
+    } else if (engine === 'qwen') {
+      const apiKey = getApiKey('qwen');
+      if (apiKey) {
+        await speakWithDashscopeTts(text, apiKey);
+        return;
+      }
+    } else if (engine === 'gemini' && geminiKey) {
+      await speakWithGemini(text, geminiKey);
+      return;
+    }
+  } catch (error) {
+    console.warn('Primary TTS failed', error);
+  }
 
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-  if (!base64Audio) return;
+  if (geminiKey) {
+    try {
+      await speakWithGemini(text, geminiKey);
+      return;
+    } catch (error) {
+      console.warn('Gemini TTS fallback failed', error);
+    }
+  }
 
-  const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)({ sampleRate: 24000 });
-  const audioBuffer = await decodeAudioData(decode(base64Audio), audioCtx, 24000, 1);
-  const source = audioCtx.createBufferSource();
-  source.buffer = audioBuffer;
-  source.connect(audioCtx.destination);
-  source.start();
+  speakWithBrowser(text);
 };

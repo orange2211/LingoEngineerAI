@@ -32,6 +32,27 @@
 
     <section class="panel section-block">
       <div class="section-head">
+        <h3>{{ t.apiKeys }}</h3>
+        <p class="text-muted">{{ t.apiKeysSub }}</p>
+      </div>
+      <div class="key-grid">
+        <div class="key-row">
+          <div class="key-label">{{ t.geminiKey }}</div>
+          <el-input v-model="apiKeys.gemini" show-password />
+        </div>
+        <div class="key-row">
+          <div class="key-label">{{ t.glmKey }}</div>
+          <el-input v-model="apiKeys.glm" show-password />
+        </div>
+        <div class="key-row">
+          <div class="key-label">{{ t.qwenKey }}</div>
+          <el-input v-model="apiKeys.qwen" show-password />
+        </div>
+      </div>
+    </section>
+
+    <section class="panel section-block">
+      <div class="section-head">
         <h3>{{ t.lang }}</h3>
         <p class="text-muted">{{ t.langSub }}</p>
       </div>
@@ -52,8 +73,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import { CollectionTag, Cpu, DataLine, MagicStick } from '@element-plus/icons-vue';
+import { computed, onMounted, reactive, watch } from 'vue';
+import { ChatLineSquare, Cpu, MagicStick } from '@element-plus/icons-vue';
 import { i18n, Language, TranslationEngine } from '@/types';
 
 const props = defineProps<{
@@ -65,6 +86,18 @@ const emit = defineEmits<{
   (event: 'update:engine', value: TranslationEngine): void;
   (event: 'update:lang', value: Language): void;
 }>();
+
+const storageKeys = {
+  gemini: 'lingo_api_key_gemini',
+  glm: 'lingo_api_key_glm',
+  qwen: 'lingo_api_key_qwen',
+};
+
+const apiKeys = reactive({
+  gemini: '',
+  glm: '',
+  qwen: '',
+});
 
 const t = computed(() => i18n[props.lang]);
 
@@ -79,33 +112,41 @@ const engines = computed(() => [
     tint: 'rgba(249, 115, 22, 0.15)',
   },
   {
-    id: 'google' as TranslationEngine,
-    name: 'Google Translate',
+    id: 'glm' as TranslationEngine,
+    name: 'GLM-4.7',
     icon: Cpu,
     desc: props.lang === 'zh'
-      ? '强调术语精准与技术文档的可读性。'
-      : 'Precise terminology with clear technical phrasing.',
+      ? '面向技术翻译的高精度大模型能力。'
+      : 'High-accuracy model tuned for technical translation.',
     tint: 'rgba(14, 165, 233, 0.15)',
   },
   {
-    id: 'baidu' as TranslationEngine,
-    name: 'Baidu Fanyi',
-    icon: DataLine,
+    id: 'qwen' as TranslationEngine,
+    name: props.lang === 'zh' ? '通义千问' : 'Tongyi Qwen',
+    icon: ChatLineSquare,
     desc: props.lang === 'zh'
-      ? '偏中文自然表达，符合本地工程师习惯。'
-      : 'Natural Chinese output for local engineering usage.',
+      ? '中文表达流畅，语义覆盖全面。'
+      : 'Fluent Chinese output with strong semantic coverage.',
     tint: 'rgba(34, 197, 94, 0.15)',
   },
-  {
-    id: 'youdao' as TranslationEngine,
-    name: 'Youdao Dictionary',
-    icon: CollectionTag,
-    desc: props.lang === 'zh'
-      ? '词典式细粒度释义，适合学习场景。'
-      : 'Dictionary-grade explanations for deep learning.',
-    tint: 'rgba(148, 163, 184, 0.2)',
-  },
 ]);
+
+const loadApiKeys = () => {
+  apiKeys.gemini = localStorage.getItem(storageKeys.gemini) || '';
+  apiKeys.glm = localStorage.getItem(storageKeys.glm) || '';
+  apiKeys.qwen = localStorage.getItem(storageKeys.qwen) || '';
+};
+
+const persistApiKeys = () => {
+  (Object.keys(storageKeys) as Array<keyof typeof storageKeys>).forEach((key) => {
+    const value = apiKeys[key];
+    if (value) {
+      localStorage.setItem(storageKeys[key], value);
+    } else {
+      localStorage.removeItem(storageKeys[key]);
+    }
+  });
+};
 
 const updateEngine = (value: TranslationEngine) => {
   emit('update:engine', value);
@@ -114,6 +155,10 @@ const updateEngine = (value: TranslationEngine) => {
 const updateLang = (value: Language) => {
   emit('update:lang', value);
 };
+
+onMounted(loadApiKeys);
+
+watch(apiKeys, persistApiKeys, { deep: true });
 </script>
 
 <style scoped>
@@ -181,6 +226,26 @@ const updateLang = (value: Language) => {
   color: var(--app-muted);
 }
 
+.key-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.key-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.key-label {
+  font-size: 12px;
+  color: var(--app-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
 .lang-toggle {
   display: flex;
   gap: 12px;
@@ -191,5 +256,11 @@ const updateLang = (value: Language) => {
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .key-row {
+    grid-template-columns: 1fr;
+  }
 }
 </style>
