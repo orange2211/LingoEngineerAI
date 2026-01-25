@@ -62,6 +62,17 @@
       </div>
     </section>
 
+    <section class="panel section-block" v-if="canChooseDb">
+      <div class="section-head">
+        <h3>{{ t.dbLocation }}</h3>
+        <p class="text-muted">{{ t.dbLocationSub }}</p>
+      </div>
+      <div class="db-row">
+        <el-input :model-value="dbPath || (lang === 'zh' ? '默认应用目录' : 'Default app data')" readonly />
+        <el-button plain @click="chooseDbPath">{{ lang === 'zh' ? '选择' : 'Browse' }}</el-button>
+      </div>
+    </section>
+
     <section class="panel section-block enterprise">
       <div>
         <h3>{{ t.enterprise }}</h3>
@@ -73,9 +84,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ChatLineSquare, Cpu, MagicStick } from '@element-plus/icons-vue';
 import { i18n, Language, TranslationEngine } from '@/types';
+import { save } from '@tauri-apps/api/dialog';
+import { SETTINGS_KEYS, getDbPath, getSetting, initStorage, isTauriApp, setDbPath, setSetting } from '@/services/storage';
 
 const props = defineProps<{
   engine: TranslationEngine;
@@ -85,19 +98,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'update:engine', value: TranslationEngine): void;
   (event: 'update:lang', value: Language): void;
+  (event: 'db-changed'): void;
 }>();
-
-const storageKeys = {
-  gemini: 'lingo_api_key_gemini',
-  glm: 'lingo_api_key_glm',
-  qwen: 'lingo_api_key_qwen',
-};
 
 const apiKeys = reactive({
   gemini: '',
   glm: '',
   qwen: '',
 });
+const dbPath = ref<string | null>(null);
+const canChooseDb = computed(() => isTauriApp());
 
 const t = computed(() => i18n[props.lang]);
 
@@ -131,21 +141,18 @@ const engines = computed(() => [
   },
 ]);
 
-const loadApiKeys = () => {
-  apiKeys.gemini = localStorage.getItem(storageKeys.gemini) || '';
-  apiKeys.glm = localStorage.getItem(storageKeys.glm) || '';
-  apiKeys.qwen = localStorage.getItem(storageKeys.qwen) || '';
+const loadApiKeys = async () => {
+  await initStorage();
+  apiKeys.gemini = (await getSetting(SETTINGS_KEYS.apiKeyGemini)) || '';
+  apiKeys.glm = (await getSetting(SETTINGS_KEYS.apiKeyGlm)) || '';
+  apiKeys.qwen = (await getSetting(SETTINGS_KEYS.apiKeyQwen)) || '';
+  dbPath.value = await getDbPath();
 };
 
-const persistApiKeys = () => {
-  (Object.keys(storageKeys) as Array<keyof typeof storageKeys>).forEach((key) => {
-    const value = apiKeys[key];
-    if (value) {
-      localStorage.setItem(storageKeys[key], value);
-    } else {
-      localStorage.removeItem(storageKeys[key]);
-    }
-  });
+const persistApiKeys = async () => {
+  await setSetting(SETTINGS_KEYS.apiKeyGemini, apiKeys.gemini || null);
+  await setSetting(SETTINGS_KEYS.apiKeyGlm, apiKeys.glm || null);
+  await setSetting(SETTINGS_KEYS.apiKeyQwen, apiKeys.qwen || null);
 };
 
 const updateEngine = (value: TranslationEngine) => {
@@ -154,6 +161,17 @@ const updateEngine = (value: TranslationEngine) => {
 
 const updateLang = (value: Language) => {
   emit('update:lang', value);
+};
+
+const chooseDbPath = async () => {
+  if (!canChooseDb.value) return;
+  const file = await save({
+    filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }],
+  });
+  if (!file) return;
+  await setDbPath(file);
+  dbPath.value = await getDbPath();
+  emit('db-changed');
 };
 
 onMounted(loadApiKeys);
@@ -224,6 +242,17 @@ watch(apiKeys, persistApiKeys, { deep: true });
 .engine-desc {
   font-size: 12px;
   color: var(--app-muted);
+}
+
+.db-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.db-row :deep(.el-input__wrapper) {
+  border-radius: 12px;
 }
 
 .key-grid {

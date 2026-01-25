@@ -1,0 +1,37 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devPath": "http://localhost:3000",
+    "distDir": "../dist"
+  },
+  "package": {
+    "productName": "LingoEngineer AI",
+    "version": "0.0.0"
+  },
+  "tauri": {
+    "bundle": {
+      "identifier": "com.lingoengineer.ai",
+      "icon": [
+        "icons/icon.png",
+        "icons/icon.ico",
+        "icons/icon.icns"
+      ]
+    },
+    "windows": [
+      {
+        "title": "LingoEngineer AI",
+        "width": 1200,
+        "height": 800
+      }
+    ],
+    "allowlist": {
+      "dialog": {
+        "save": true
+      }
+    },
+    "security": {
+      "csp": null
+    }
+  }
+}

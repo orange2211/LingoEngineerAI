@@ -21,9 +21,10 @@
 
 ### 🛠️ Tech Stack
 - **Frontend**: Vue 3, TypeScript, Element Plus
+- **Desktop Client**: Tauri (Rust)
+- **Storage**: SQLite (local, auto-initialized)
 - **Icons**: Element Plus Icons
-- **AI Engine**: Google Generative AI (Gemini 3 Pro & Flash)
-- **State Management**: Composition API + LocalStorage persistence
+- **AI Engine**: Gemini / GLM / Qwen
 - **Assets**: Local fonts and styles (no runtime CDN)
 
 ---
@@ -45,17 +46,20 @@
 
 ### 🛠️ 技术架构
 - **前端框架**: Vue 3, TypeScript, Element Plus
+- **桌面客户端**: Tauri (Rust)
+- **本地存储**: SQLite（自动建表）
 - **图标库**: Element Plus Icons
-- **AI 引擎**: Google Generative AI (Gemini 3 Pro & Flash)
-- **状态管理**: Composition API 配合 LocalStorage 持久化存储
+- **AI 引擎**: Gemini / GLM / 通义千问
 - **静态资源**: 本地字体与样式（运行时不依赖外链 CDN）
 
 ## 🚀 Getting Started / 快速开始
 
-1. **Environment**: Set `VITE_API_KEY` (or `API_KEY`/`GEMINI_API_KEY` for compatibility) with a valid Google Gemini API Key.
-2. **Persistence**: The app automatically saves your vocabulary and language preferences to the browser's LocalStorage.
-3. **Lookup**: Use the "Quick Lookup" in the translation view to analyze specific terms AI might have missed.
-4. **Fonts**: Place local font files under `public/fonts/` (see `public/fonts/README.md`) to avoid runtime CDN loading.
+1. **Install**: `npm install`
+2. **Environment**: Configure API keys in `.env.local` or in the Settings screen.
+3. **Web Dev**: `npm run dev` then open `http://localhost:3000`
+4. **Desktop Dev**: `npm run tauri:dev`
+5. **SQLite**: By default, the app creates a local database in the OS app data dir. Override with `VITE_DB_PATH` in `.env.local`.
+6. **Fonts**: Place local font files under `public/fonts/` (see `public/fonts/README.md`) to avoid runtime CDN loading.
 
 ## 📘 Documentation
 - 功能设计文档：`docs/功能设计文档.md`

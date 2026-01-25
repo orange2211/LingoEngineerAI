@@ -18,6 +18,15 @@
             {{ t.enterWorkspace }}
             <el-icon><ArrowRight /></el-icon>
           </el-button>
+          <div v-if="canChooseDb" class="auth-db">
+            <div class="auth-db-label">{{ lang === 'zh' ? '本地数据库' : 'Local Database' }}</div>
+            <div class="auth-db-row">
+              <el-input :model-value="dbPathLabel" readonly class="auth-db-input" />
+              <el-button plain size="small" @click="chooseDbPath">
+                {{ lang === 'zh' ? '选择' : 'Browse' }}
+              </el-button>
+            </div>
+          </div>
           <button class="auth-link" type="button" @click="toggleLanguage">
             {{ lang === 'en' ? '切换至 中文' : 'Switch to English' }}
           </button>
@@ -103,6 +112,7 @@
             v-else
             :engine="engine"
             :lang="lang"
+            @db-changed="loadFromStorage"
             @update:engine="engine = $event"
             @update:lang="lang = $event"
           />
@@ -142,6 +152,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
+import { save } from '@tauri-apps/api/dialog';
 import {
   ArrowRight,
   Compass,
@@ -158,23 +169,35 @@ import VocabularyView from './components/VocabularyView.vue';
 import ImageEditorView from './components/ImageEditorView.vue';
 import SettingsView from './components/SettingsView.vue';
 import { i18n, Language, TranslationEngine, TranslationResult, ViewState, WordDetail } from './types';
+import {
+  SETTINGS_KEYS,
+  clearAll,
+  getDbPath,
+  getSetting,
+  getVocabulary,
+  initStorage,
+  isTauriApp,
+  setDbPath,
+  setSetting,
+  setVocabulary,
+} from './services/storage';
 
-const isLoggedIn = ref<boolean>(localStorage.getItem('lingo_logged_in') === 'true');
+const isLoggedIn = ref<boolean>(false);
 const activeView = ref<ViewState>('translate');
 const vocabulary = ref<WordDetail[]>([]);
-const storedEngine = localStorage.getItem('lingo_engine');
-const initialEngine: TranslationEngine = storedEngine === 'gemini' || storedEngine === 'glm' || storedEngine === 'qwen'
-  ? storedEngine
-  : 'gemini';
-const engine = ref<TranslationEngine>(initialEngine);
-const lang = ref<Language>((localStorage.getItem('lingo_lang') as Language) || 'en');
+const engine = ref<TranslationEngine>('gemini');
+const lang = ref<Language>('en');
 
 const transInput = ref('');
 const transResult = ref<TranslationResult | null>(null);
 const transSelectedWord = ref<WordDetail | null>(null);
 const showLogoutConfirm = ref(false);
+const storageReady = ref(false);
+const dbPath = ref<string | null>(null);
 
 const t = computed(() => i18n[lang.value]);
+const dbPathLabel = computed(() => dbPath.value || (lang.value === 'zh' ? '默认应用目录' : 'Default app data'));
+const canChooseDb = computed(() => isTauriApp());
 const locale = computed(() => (lang.value === 'zh' ? zhCn : en));
 
 const navItems = computed(() => [
@@ -225,31 +248,62 @@ const toggleLanguage = () => {
   lang.value = lang.value === 'en' ? 'zh' : 'en';
 };
 
-onMounted(() => {
-  const saved = localStorage.getItem('lingo_vocab');
-  if (saved) {
-    try {
-      vocabulary.value = JSON.parse(saved);
-    } catch (error) {
-      console.error('Failed to parse local vocabulary', error);
-    }
+const loadFromStorage = async () => {
+  await initStorage();
+  const [storedEngine, storedLang, storedLoggedIn, storedDbPath] = await Promise.all([
+    getSetting(SETTINGS_KEYS.engine),
+    getSetting(SETTINGS_KEYS.lang),
+    getSetting(SETTINGS_KEYS.loggedIn),
+    getDbPath(),
+  ]);
+  if (storedEngine === 'gemini' || storedEngine === 'glm' || storedEngine === 'qwen') {
+    engine.value = storedEngine;
   }
-});
+  if (storedLang === 'en' || storedLang === 'zh') {
+    lang.value = storedLang;
+  }
+  if (storedLoggedIn) {
+    isLoggedIn.value = storedLoggedIn === 'true';
+  }
+  dbPath.value = storedDbPath;
+  vocabulary.value = await getVocabulary();
+  storageReady.value = true;
+};
+
+const chooseDbPath = async () => {
+  if (!canChooseDb.value) {
+    ElMessage.warning(lang.value === 'zh' ? '仅桌面客户端可修改数据库路径。' : 'Database path can only be changed in the desktop app.');
+    return;
+  }
+  const file = await save({
+    filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }],
+  });
+  if (!file) return;
+  await setDbPath(file);
+  await loadFromStorage();
+  ElMessage.success(lang.value === 'zh' ? '数据库已切换' : 'Database updated');
+};
+
+onMounted(loadFromStorage);
 
 watch(vocabulary, (value) => {
-  localStorage.setItem('lingo_vocab', JSON.stringify(value));
+  if (!storageReady.value) return;
+  setVocabulary(value);
 }, { deep: true });
 
 watch(lang, (value) => {
-  localStorage.setItem('lingo_lang', value);
+  if (!storageReady.value) return;
+  setSetting(SETTINGS_KEYS.lang, value);
 });
 
 watch(engine, (value) => {
-  localStorage.setItem('lingo_engine', value);
+  if (!storageReady.value) return;
+  setSetting(SETTINGS_KEYS.engine, value);
 });
 
 watch(isLoggedIn, (value) => {
-  localStorage.setItem('lingo_logged_in', value.toString());
+  if (!storageReady.value) return;
+  setSetting(SETTINGS_KEYS.loggedIn, value.toString());
 });
 
 const addToVocabulary = (word: WordDetail) => {
@@ -267,10 +321,8 @@ const updateProficiency = (wordStr: string, level: number) => {
   vocabulary.value = vocabulary.value.map((v) => (v.word === wordStr ? { ...v, proficiency: level } : v));
 };
 
-const handleLogout = () => {
-  ['lingo_vocab', 'lingo_lang', 'lingo_engine', 'lingo_logged_in'].forEach((key) => {
-    localStorage.removeItem(key);
-  });
+const handleLogout = async () => {
+  await clearAll();
   vocabulary.value = [];
   transInput.value = '';
   transResult.value = null;
@@ -373,6 +425,31 @@ const handleLogin = () => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.auth-db {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.auth-db-label {
+  font-size: 12px;
+  color: var(--app-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.auth-db-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.auth-db-input :deep(.el-input__wrapper) {
+  border-radius: 12px;
 }
 
 .auth-button {

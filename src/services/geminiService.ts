@@ -1,6 +1,7 @@
 
 import { GoogleGenAI, Type, Modality } from '@google/genai';
 import { TranslationEngine, TranslationResult, WordDetail } from '@/types';
+import { getSetting } from '@/services/storage';
 
 const STORAGE_KEYS = {
   gemini: 'lingo_api_key_gemini',
@@ -89,31 +90,46 @@ const readEnvKey = (keys: string[]) => {
   return '';
 };
 
-const readStoredKey = (storageKey: string, envKeys: string[]) => {
+const readStoredKey = async (storageKey: string, envKeys: string[]) => {
   let stored = '';
   try {
-    stored = localStorage.getItem(storageKey) || '';
+    stored = (await getSetting(storageKey)) || '';
   } catch (error) {
-    console.warn('Failed to read local API key', error);
+    console.warn('Failed to read stored API key', error);
   }
   return stored || readEnvKey(envKeys);
 };
 
-const getApiKey = (engine: TranslationEngine) => {
+const getApiKey = async (engine: TranslationEngine) => {
   switch (engine) {
     case 'glm':
-      return readStoredKey(STORAGE_KEYS.glm, ['VITE_GLM_API_KEY']);
+      return await readStoredKey(STORAGE_KEYS.glm, ['VITE_GLM_API_KEY']);
     case 'qwen':
-      return readStoredKey(STORAGE_KEYS.qwen, ['VITE_QWEN_API_KEY', 'VITE_DASHSCOPE_API_KEY']);
+      return await readStoredKey(STORAGE_KEYS.qwen, ['VITE_QWEN_API_KEY', 'VITE_DASHSCOPE_API_KEY']);
     default:
-      return readStoredKey(STORAGE_KEYS.gemini, ['VITE_GEMINI_API_KEY', 'VITE_API_KEY', 'API_KEY', 'GEMINI_API_KEY']);
+      return await readStoredKey(STORAGE_KEYS.gemini, ['VITE_GEMINI_API_KEY', 'VITE_API_KEY', 'API_KEY', 'GEMINI_API_KEY']);
   }
 };
 
 const safeJsonParse = <T>(text: string): T | null => {
   const trimmed = text.trim();
   try {
-    return JSON.parse(trimmed) as T;
+    const first = JSON.parse(trimmed) as unknown;
+    if (typeof first === 'string') {
+      const nested = first.trim();
+      try {
+        return JSON.parse(nested) as T;
+      } catch (nestedError) {
+        const start = nested.indexOf('{');
+        const end = nested.lastIndexOf('}');
+        if (start !== -1 && end !== -1 && end > start) {
+          return JSON.parse(nested.slice(start, end + 1)) as T;
+        }
+        console.warn('Failed to parse nested JSON response', nestedError);
+        return null;
+      }
+    }
+    return first as T;
   } catch (error) {
     const start = trimmed.indexOf('{');
     const end = trimmed.lastIndexOf('}');
@@ -328,7 +344,7 @@ const translateWithGemini = async (
   text: string,
   engine: TranslationEngine,
 ): Promise<TranslationResult> => {
-  const apiKey = getApiKey('gemini');
+  const apiKey = await getApiKey('gemini');
   if (!apiKey) throw new Error('Missing Gemini API key');
   const ai = new GoogleGenAI({ apiKey });
   const prompt = buildTranslationPrompt(text, engine);
@@ -387,14 +403,14 @@ export const translateText = async (
 ): Promise<TranslationResult> => {
   switch (engine) {
     case 'glm': {
-      const apiKey = getApiKey('glm');
+      const apiKey = await getApiKey('glm');
       if (!apiKey) throw new Error('Missing GLM API key');
       const authToken = await createZhipuAuthToken(apiKey);
       const result = await translateWithOpenAiCompatible(text, engine, GLM_ENDPOINT, DEFAULT_GLM_MODEL, authToken);
       return ensureWordPhonetics(result, engine);
     }
     case 'qwen': {
-      const apiKey = getApiKey('qwen');
+      const apiKey = await getApiKey('qwen');
       if (!apiKey) throw new Error('Missing Qwen API key');
       const result = await translateWithOpenAiCompatible(text, engine, QWEN_ENDPOINT, DEFAULT_QWEN_MODEL, apiKey);
       return ensureWordPhonetics(result, engine);
@@ -405,7 +421,7 @@ export const translateText = async (
 };
 
 const analyzeWithGemini = async (word: string): Promise<WordDetail | null> => {
-  const apiKey = getApiKey('gemini');
+  const apiKey = await getApiKey('gemini');
   if (!apiKey) throw new Error('Missing Gemini API key');
   const ai = new GoogleGenAI({ apiKey });
   const prompt = buildWordPrompt(word);
@@ -474,13 +490,13 @@ export const analyzeSingleWord = async (
 ): Promise<WordDetail | null> => {
   switch (engine) {
     case 'glm': {
-      const apiKey = getApiKey('glm');
+      const apiKey = await getApiKey('glm');
       if (!apiKey) throw new Error('Missing GLM API key');
       const authToken = await createZhipuAuthToken(apiKey);
       return analyzeWithOpenAiCompatible(word, GLM_ENDPOINT, DEFAULT_GLM_MODEL, authToken);
     }
     case 'qwen': {
-      const apiKey = getApiKey('qwen');
+      const apiKey = await getApiKey('qwen');
       if (!apiKey) throw new Error('Missing Qwen API key');
       return analyzeWithOpenAiCompatible(word, QWEN_ENDPOINT, DEFAULT_QWEN_MODEL, apiKey);
     }
@@ -608,7 +624,7 @@ export const editImageWithPrompt = async (
   prompt: string,
   mimeType: string
 ): Promise<string> => {
-  const apiKey = getApiKey('gemini');
+  const apiKey = await getApiKey('gemini');
   if (!apiKey) throw new Error('Missing Gemini API key');
   const ai = new GoogleGenAI({ apiKey });
   const response = await ai.models.generateContent({
@@ -635,17 +651,17 @@ export const editImageWithPrompt = async (
 };
 
 export const speakWord = async (text: string, engine: TranslationEngine): Promise<void> => {
-  const geminiKey = getApiKey('gemini');
+  const geminiKey = await getApiKey('gemini');
   try {
     if (engine === 'glm') {
-      const apiKey = getApiKey('glm');
+      const apiKey = await getApiKey('glm');
       if (apiKey) {
         const authToken = await createZhipuAuthToken(apiKey);
         await speakWithGlmTts(text, authToken);
         return;
       }
     } else if (engine === 'qwen') {
-      const apiKey = getApiKey('qwen');
+      const apiKey = await getApiKey('qwen');
       if (apiKey) {
         await speakWithDashscopeTts(text, apiKey);
         return;

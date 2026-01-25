@@ -1,0 +1,86 @@
+import type { WordDetail } from '@/types';
+import { invoke } from '@tauri-apps/api/tauri';
+
+export const SETTINGS_KEYS = {
+  engine: 'lingo_engine',
+  lang: 'lingo_lang',
+  loggedIn: 'lingo_logged_in',
+  apiKeyGemini: 'lingo_api_key_gemini',
+  apiKeyGlm: 'lingo_api_key_glm',
+  apiKeyQwen: 'lingo_api_key_qwen',
+};
+
+export const isTauriApp = () => typeof window !== 'undefined' && !!(window as any).__TAURI__;
+
+export const initStorage = async (): Promise<void> => {
+  if (!isTauriApp()) return;
+  const dbPath = import.meta.env.VITE_DB_PATH || null;
+  await invoke('init_database', { path: dbPath });
+};
+
+export const getSetting = async (key: string): Promise<string | null> => {
+  if (isTauriApp()) {
+    return await invoke<string | null>('get_setting', { key });
+  }
+  return localStorage.getItem(key);
+};
+
+export const setSetting = async (key: string, value: string | null): Promise<void> => {
+  if (isTauriApp()) {
+    await invoke('set_setting', { key, value });
+    return;
+  }
+  if (!value) {
+    localStorage.removeItem(key);
+    return;
+  }
+  localStorage.setItem(key, value);
+};
+
+export const getVocabulary = async (): Promise<WordDetail[]> => {
+  if (isTauriApp()) {
+    return await invoke<WordDetail[]>('get_vocabulary');
+  }
+  const saved = localStorage.getItem('lingo_vocab');
+  if (!saved) return [];
+  try {
+    return JSON.parse(saved) as WordDetail[];
+  } catch (error) {
+    console.error('Failed to parse local vocabulary', error);
+    return [];
+  }
+};
+
+export const setVocabulary = async (words: WordDetail[]): Promise<void> => {
+  if (isTauriApp()) {
+    await invoke('set_vocabulary', { words });
+    return;
+  }
+  localStorage.setItem('lingo_vocab', JSON.stringify(words));
+};
+
+export const clearAll = async (): Promise<void> => {
+  if (isTauriApp()) {
+    await invoke('clear_all');
+    return;
+  }
+  [
+    'lingo_vocab',
+    SETTINGS_KEYS.lang,
+    SETTINGS_KEYS.engine,
+    SETTINGS_KEYS.loggedIn,
+    SETTINGS_KEYS.apiKeyGemini,
+    SETTINGS_KEYS.apiKeyGlm,
+    SETTINGS_KEYS.apiKeyQwen,
+  ].forEach((key) => localStorage.removeItem(key));
+};
+
+export const getDbPath = async (): Promise<string | null> => {
+  if (!isTauriApp()) return null;
+  return await invoke<string | null>('get_db_path');
+};
+
+export const setDbPath = async (path: string): Promise<void> => {
+  if (!isTauriApp()) return;
+  await invoke('set_db_path', { path });
+};
