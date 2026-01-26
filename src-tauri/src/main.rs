@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, State};
 
+const DEFAULT_DB_FILENAME: &str = "lingoengineer.db";
+const LEGACY_DB_FILENAME: &str = "lingoengineer.sqlite";
+const CURRENT_SCHEMA_VERSION: i64 = 1;
+const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/001_init.sql"))];
+
 #[derive(Default)]
 struct AppState {
   db_path: Mutex<Option<PathBuf>>,
@@ -13,6 +18,40 @@ struct AppState {
 #[serde(rename_all = "camelCase")]
 struct AppConfig {
   db_path: Option<String>,
+}
+
+#[derive(Debug)]
+enum DbInitStatus {
+  Reused,
+  Created,
+  Recreated,
+  Migrated,
+}
+
+impl DbInitStatus {
+  fn as_str(&self) -> &'static str {
+    match self {
+      DbInitStatus::Reused => "reused",
+      DbInitStatus::Created => "created",
+      DbInitStatus::Recreated => "recreated",
+      DbInitStatus::Migrated => "migrated",
+    }
+  }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DbInitResult {
+  path: String,
+  status: String,
+  reason: Option<String>,
+}
+
+#[derive(Debug)]
+enum SchemaError {
+  SchemaMismatch,
+  MigrationFailed,
+  VersionTooNew,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -59,15 +98,42 @@ fn save_config(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
 
 fn resolve_db_path(app: &AppHandle, path: Option<String>) -> Result<PathBuf, String> {
   if let Some(path) = path {
-    return Ok(PathBuf::from(path));
+    return normalize_db_path(PathBuf::from(path));
   }
   let config = load_config(app);
   if let Some(path) = config.db_path {
-    return Ok(PathBuf::from(path));
+    return normalize_db_path(PathBuf::from(path));
   }
   let base = tauri::api::path::app_data_dir(&app.config())
     .ok_or_else(|| "Failed to resolve app data directory".to_string())?;
-  Ok(base.join("lingoengineer.sqlite"))
+  let default_path = base.join(DEFAULT_DB_FILENAME);
+  if !default_path.exists() {
+    let legacy_path = base.join(LEGACY_DB_FILENAME);
+    if legacy_path.exists() {
+      return Ok(legacy_path);
+    }
+  }
+  Ok(default_path)
+}
+
+fn normalize_db_path(path: PathBuf) -> Result<PathBuf, String> {
+  if path.exists() {
+    if path.is_dir() {
+      return Ok(path.join(DEFAULT_DB_FILENAME));
+    }
+    return Ok(path);
+  }
+  if has_db_extension(&path) {
+    return Ok(path);
+  }
+  Ok(path.join(DEFAULT_DB_FILENAME))
+}
+
+fn has_db_extension(path: &Path) -> bool {
+  match path.extension().and_then(|ext| ext.to_str()) {
+    Some(ext) => matches!(ext.to_lowercase().as_str(), "db" | "sqlite" | "sqlite3"),
+    None => false,
+  }
 }
 
 fn ensure_parent_dir(path: &Path) -> Result<(), String> {
@@ -82,27 +148,6 @@ fn open_connection(path: &Path) -> Result<Connection, String> {
   conn.pragma_update(None, "journal_mode", "WAL")
     .map_err(|e| e.to_string())?;
   Ok(conn)
-}
-
-fn init_schema(conn: &Connection) -> Result<(), String> {
-  conn.execute_batch(
-    "CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS vocabulary (
-      word TEXT PRIMARY KEY,
-      phonetic TEXT,
-      definition TEXT,
-      example TEXT,
-      translation TEXT,
-      complexity INTEGER NOT NULL,
-      proficiency INTEGER NOT NULL,
-      tags TEXT NOT NULL,
-      saved_at INTEGER
-    );",
-  )
-  .map_err(|e| e.to_string())
 }
 
 fn table_exists(conn: &Connection, name: &str) -> Result<bool, String> {
@@ -131,7 +176,7 @@ fn columns_ok(conn: &Connection, name: &str, expected: &[&str]) -> Result<bool, 
   Ok(expected.iter().all(|col| cols.contains(&col.to_string())))
 }
 
-fn ensure_schema(conn: &Connection) -> Result<(), String> {
+fn schema_matches(conn: &Connection) -> Result<bool, String> {
   let settings_expected = ["key", "value"];
   let vocab_expected = [
     "word",
@@ -148,18 +193,134 @@ fn ensure_schema(conn: &Connection) -> Result<(), String> {
   let settings_ok = table_exists(conn, "settings")? && columns_ok(conn, "settings", &settings_expected)?;
   let vocab_ok = table_exists(conn, "vocabulary")? && columns_ok(conn, "vocabulary", &vocab_expected)?;
 
-  if !settings_ok {
-    conn
-      .execute("DROP TABLE IF EXISTS settings", [])
-      .map_err(|e| e.to_string())?;
+  Ok(settings_ok && vocab_ok)
+}
+
+fn get_db_version(conn: &Connection) -> Result<Option<i64>, String> {
+  if !table_exists(conn, "schema_version")? {
+    return Ok(None);
   }
-  if !vocab_ok {
-    conn
-      .execute("DROP TABLE IF EXISTS vocabulary", [])
-      .map_err(|e| e.to_string())?;
+  let mut stmt = conn
+    .prepare("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
+    .map_err(|e| e.to_string())?;
+  let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+  if let Some(row) = rows.next().map_err(|e| e.to_string())? {
+    let version: i64 = row.get(0).map_err(|e| e.to_string())?;
+    return Ok(Some(version));
+  }
+  Ok(None)
+}
+
+fn set_db_version(conn: &Connection, version: i64) -> Result<(), String> {
+  conn
+    .execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)", [])
+    .map_err(|e| e.to_string())?;
+  conn
+    .execute("DELETE FROM schema_version", [])
+    .map_err(|e| e.to_string())?;
+  conn
+    .execute("INSERT INTO schema_version (version) VALUES (?1)", params![version])
+    .map_err(|e| e.to_string())?;
+  Ok(())
+}
+
+fn apply_migrations(conn: &Connection, from_version: i64) -> Result<i64, String> {
+  let mut current = from_version;
+  for (version, sql) in MIGRATIONS {
+    if *version > current {
+      conn.execute_batch(sql).map_err(|e| e.to_string())?;
+      set_db_version(conn, *version)?;
+      current = *version;
+    }
+  }
+  Ok(current)
+}
+
+fn ensure_schema_version(conn: &Connection, version: Option<i64>) -> Result<DbInitStatus, SchemaError> {
+  if let Some(version) = version {
+    if version > CURRENT_SCHEMA_VERSION {
+      return Err(SchemaError::VersionTooNew);
+    }
+    if version == CURRENT_SCHEMA_VERSION {
+      if schema_matches(conn).unwrap_or(false) {
+        return Ok(DbInitStatus::Reused);
+      }
+      return Err(SchemaError::SchemaMismatch);
+    }
+    let new_version = apply_migrations(conn, version).map_err(|_| SchemaError::MigrationFailed)?;
+    if new_version != CURRENT_SCHEMA_VERSION {
+      return Err(SchemaError::MigrationFailed);
+    }
+    if !schema_matches(conn).unwrap_or(false) {
+      return Err(SchemaError::SchemaMismatch);
+    }
+    return Ok(DbInitStatus::Migrated);
   }
 
-  init_schema(conn)
+  if schema_matches(conn).unwrap_or(false) {
+    set_db_version(conn, CURRENT_SCHEMA_VERSION).map_err(|_| SchemaError::MigrationFailed)?;
+    return Ok(DbInitStatus::Reused);
+  }
+  let new_version = apply_migrations(conn, 0).map_err(|_| SchemaError::MigrationFailed)?;
+  if new_version != CURRENT_SCHEMA_VERSION {
+    return Err(SchemaError::MigrationFailed);
+  }
+  if !schema_matches(conn).unwrap_or(false) {
+    return Err(SchemaError::SchemaMismatch);
+  }
+  Ok(DbInitStatus::Migrated)
+}
+
+fn recreate_db(path: &Path) -> Result<(), String> {
+  if path.exists() {
+    if path.is_dir() {
+      return Err("Database path points to a directory".to_string());
+    }
+    std::fs::remove_file(path).map_err(|e| e.to_string())?;
+  }
+  ensure_parent_dir(path)?;
+  let conn = open_connection(path)?;
+  let version = apply_migrations(&conn, 0)?;
+  if version != CURRENT_SCHEMA_VERSION {
+    return Err("Failed to initialize database schema".to_string());
+  }
+  Ok(())
+}
+
+fn ensure_db_ready(path: &Path) -> Result<(DbInitStatus, Option<String>), String> {
+  if !path.exists() {
+    ensure_parent_dir(path)?;
+    let conn = open_connection(path)?;
+    let version = apply_migrations(&conn, 0)?;
+    if version != CURRENT_SCHEMA_VERSION {
+      return Err("Failed to initialize database schema".to_string());
+    }
+    return Ok((DbInitStatus::Created, Some("missing_file".to_string())));
+  }
+  if path.is_dir() {
+    return Err("Database path points to a directory".to_string());
+  }
+  let conn = match open_connection(path) {
+    Ok(conn) => conn,
+    Err(_) => {
+      recreate_db(path)?;
+      return Ok((DbInitStatus::Recreated, Some("corrupt".to_string())));
+    }
+  };
+  let version = get_db_version(&conn)?;
+  match ensure_schema_version(&conn, version) {
+    Ok(status) => {
+      if matches!(status, DbInitStatus::Migrated) {
+        return Ok((DbInitStatus::Migrated, Some("version_upgrade".to_string())));
+      }
+      Ok((status, None))
+    }
+    Err(SchemaError::SchemaMismatch) | Err(SchemaError::MigrationFailed) => {
+      recreate_db(path)?;
+      Ok((DbInitStatus::Recreated, Some("schema_mismatch".to_string())))
+    }
+    Err(SchemaError::VersionTooNew) => Err("Database version is newer than this app".to_string()),
+  }
 }
 
 fn get_state_path(state: &State<AppState>) -> Result<PathBuf, String> {
@@ -174,9 +335,7 @@ fn get_state_path(state: &State<AppState>) -> Result<PathBuf, String> {
 #[tauri::command]
 fn init_database(path: Option<String>, state: State<AppState>, app: AppHandle) -> Result<String, String> {
   let db_path = resolve_db_path(&app, path)?;
-  ensure_parent_dir(&db_path)?;
-  let conn = open_connection(&db_path)?;
-  ensure_schema(&conn)?;
+  ensure_db_ready(&db_path)?;
   if let Some(path) = db_path.to_str() {
     let mut config = load_config(&app);
     config.db_path = Some(path.to_string());
@@ -196,11 +355,9 @@ fn get_db_path(state: State<AppState>) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn set_db_path(path: String, state: State<AppState>, app: AppHandle) -> Result<String, String> {
+fn set_db_path(path: String, state: State<AppState>, app: AppHandle) -> Result<DbInitResult, String> {
   let db_path = resolve_db_path(&app, Some(path))?;
-  ensure_parent_dir(&db_path)?;
-  let conn = open_connection(&db_path)?;
-  ensure_schema(&conn)?;
+  let (status, reason) = ensure_db_ready(&db_path)?;
   let mut config = load_config(&app);
   config.db_path = Some(db_path.to_string_lossy().to_string());
   save_config(&app, &config)?;
@@ -208,7 +365,11 @@ fn set_db_path(path: String, state: State<AppState>, app: AppHandle) -> Result<S
     .db_path
     .lock()
     .map_err(|_| "Failed to lock db path".to_string())? = Some(db_path.clone());
-  Ok(db_path.to_string_lossy().to_string())
+  Ok(DbInitResult {
+    path: db_path.to_string_lossy().to_string(),
+    status: status.as_str().to_string(),
+    reason,
+  })
 }
 
 #[tauri::command]
@@ -348,9 +509,7 @@ fn main() {
     .setup(|app| {
       let state = app.state::<AppState>();
       let db_path = resolve_db_path(&app.handle(), None)?;
-      ensure_parent_dir(&db_path)?;
-      let conn = open_connection(&db_path)?;
-      ensure_schema(&conn)?;
+      ensure_db_ready(&db_path)?;
       *state
         .db_path
         .lock()

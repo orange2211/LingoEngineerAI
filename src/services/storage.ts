@@ -10,6 +10,12 @@ export const SETTINGS_KEYS = {
   apiKeyQwen: 'lingo_api_key_qwen',
 };
 
+export type DbPathResult = {
+  path: string;
+  status: 'reused' | 'created' | 'recreated' | 'migrated';
+  reason?: string | null;
+};
+
 export const isTauriApp = () => typeof window !== 'undefined' && !!(window as any).__TAURI__;
 
 export const initStorage = async (): Promise<void> => {
@@ -79,7 +85,9 @@ export const getDbPath = async (): Promise<string | null> => {
   return await invoke<string | null>('get_db_path');
 };
 
-export const setDbPath = async (path: string): Promise<void> => {
-  if (!isTauriApp()) return;
-  await invoke('set_db_path', { path });
+export const setDbPath = async (path: string): Promise<DbPathResult> => {
+  if (!isTauriApp()) {
+    return { path, status: 'reused' };
+  }
+  return await invoke<DbPathResult>('set_db_path', { path });
 };

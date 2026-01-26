@@ -85,10 +85,12 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { ElMessage } from 'element-plus';
 import { ChatLineSquare, Cpu, MagicStick } from '@element-plus/icons-vue';
 import { i18n, Language, TranslationEngine } from '@/types';
 import { open } from '@tauri-apps/api/dialog';
 import { SETTINGS_KEYS, getDbPath, getSetting, initStorage, isTauriApp, setDbPath, setSetting } from '@/services/storage';
+import type { DbPathResult } from '@/services/storage';
 
 const props = defineProps<{
   engine: TranslationEngine;
@@ -163,18 +165,54 @@ const updateLang = (value: Language) => {
   emit('update:lang', value);
 };
 
+const buildDbNotice = (result: DbPathResult): { kind: 'warning' | 'success'; message: string } | null => {
+  if (result.status === 'reused') return null;
+  if (result.status === 'migrated') {
+    return {
+      kind: 'success',
+      message: props.lang === 'zh' ? '数据库已完成版本升级。' : 'Database upgraded to the latest version.',
+    };
+  }
+  const reasonMapZh: Record<string, string> = {
+    missing_file: '文件不存在',
+    schema_mismatch: '表结构不一致',
+    corrupt: '数据库文件损坏',
+  };
+  const reasonMapEn: Record<string, string> = {
+    missing_file: 'file missing',
+    schema_mismatch: 'schema mismatch',
+    corrupt: 'database file corrupted',
+  };
+  const reasonText = props.lang === 'zh'
+    ? (reasonMapZh[result.reason || ''] || '未知原因')
+    : (reasonMapEn[result.reason || ''] || 'unknown reason');
+  if (props.lang === 'zh') {
+    return { kind: 'warning', message: `由于${reasonText}原因，将重新覆盖/创建数据库文件` };
+  }
+  return { kind: 'warning', message: `Database will be recreated because ${reasonText}.` };
+};
+
 const chooseDbPath = async () => {
   if (!canChooseDb.value) return;
   const selection = await open({
     multiple: false,
-    directory: false,
-    filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }],
+    directory: true,
   });
   if (!selection) return;
-  const file = Array.isArray(selection) ? selection[0] : selection;
-  if (!file) return;
-  await setDbPath(file);
-  dbPath.value = await getDbPath();
+  const directory = Array.isArray(selection) ? selection[0] : selection;
+  if (!directory) return;
+  const result = await setDbPath(directory);
+  dbPath.value = result.path;
+  const notice = buildDbNotice(result);
+  if (notice) {
+    if (notice.kind === 'warning') {
+      ElMessage.warning(notice.message);
+    } else {
+      ElMessage.success(notice.message);
+    }
+  } else {
+    ElMessage.success(props.lang === 'zh' ? '数据库已切换' : 'Database updated');
+  }
   emit('db-changed');
 };
 

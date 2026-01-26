@@ -183,6 +183,7 @@ import {
   setSetting,
   setVocabulary,
 } from './services/storage';
+import type { DbPathResult } from './services/storage';
 
 const isLoggedIn = ref<boolean>(false);
 const activeView = ref<ViewState>('translate');
@@ -198,7 +199,7 @@ const storageReady = ref(false);
 const dbPath = ref<string | null>(null);
 
 const t = computed(() => i18n[lang.value]);
-const appVersion = __APP_VERSION__ || '1.0.0-beta';
+const appVersion = __APP_VERSION__ || '1.0.1-beta';
 const dbPathLabel = computed(() => dbPath.value || (lang.value === 'zh' ? '默认应用目录' : 'Default app data'));
 const canChooseDb = computed(() => isTauriApp());
 const locale = computed(() => (lang.value === 'zh' ? zhCn : en));
@@ -247,6 +248,33 @@ const engineLabel = computed(() => {
   }
 });
 
+const buildDbNotice = (result: DbPathResult): { kind: 'warning' | 'success'; message: string } | null => {
+  if (result.status === 'reused') return null;
+  if (result.status === 'migrated') {
+    return {
+      kind: 'success',
+      message: lang.value === 'zh' ? '数据库已完成版本升级。' : 'Database upgraded to the latest version.',
+    };
+  }
+  const reasonMapZh: Record<string, string> = {
+    missing_file: '文件不存在',
+    schema_mismatch: '表结构不一致',
+    corrupt: '数据库文件损坏',
+  };
+  const reasonMapEn: Record<string, string> = {
+    missing_file: 'file missing',
+    schema_mismatch: 'schema mismatch',
+    corrupt: 'database file corrupted',
+  };
+  const reasonText = lang.value === 'zh'
+    ? (reasonMapZh[result.reason || ''] || '未知原因')
+    : (reasonMapEn[result.reason || ''] || 'unknown reason');
+  if (lang.value === 'zh') {
+    return { kind: 'warning', message: `由于${reasonText}原因，将重新覆盖/创建数据库文件` };
+  }
+  return { kind: 'warning', message: `Database will be recreated because ${reasonText}.` };
+};
+
 const toggleLanguage = () => {
   lang.value = lang.value === 'en' ? 'zh' : 'en';
 };
@@ -280,15 +308,23 @@ const chooseDbPath = async () => {
   }
   const selection = await open({
     multiple: false,
-    directory: false,
-    filters: [{ name: 'SQLite', extensions: ['db', 'sqlite', 'sqlite3'] }],
+    directory: true,
   });
   if (!selection) return;
-  const file = Array.isArray(selection) ? selection[0] : selection;
-  if (!file) return;
-  await setDbPath(file);
+  const directory = Array.isArray(selection) ? selection[0] : selection;
+  if (!directory) return;
+  const result = await setDbPath(directory);
   await loadFromStorage();
-  ElMessage.success(lang.value === 'zh' ? '数据库已切换' : 'Database updated');
+  const notice = buildDbNotice(result);
+  if (notice) {
+    if (notice.kind === 'warning') {
+      ElMessage.warning(notice.message);
+    } else {
+      ElMessage.success(notice.message);
+    }
+  } else {
+    ElMessage.success(lang.value === 'zh' ? '数据库已切换' : 'Database updated');
+  }
 };
 
 onMounted(loadFromStorage);
