@@ -6,6 +6,10 @@
         <p class="text-muted">Context-aware technical translation.</p>
       </div>
       <div class="header-actions">
+        <div class="domain-switcher">
+          <span class="domain-label">{{ t.translationDomain }}</span>
+          <el-segmented v-model="domainModel" :options="domainOptions" size="small" />
+        </div>
         <span class="badge">{{ engine.toUpperCase() }}</span>
       </div>
     </div>
@@ -32,6 +36,12 @@
             <el-icon><MagicStick /></el-icon>
             {{ t.translateBtn }}
           </el-button>
+        </div>
+        <div v-if="matchedGlossaryTerms.length" class="glossary-hit-row">
+          <span class="glossary-hit-label">{{ t.glossaryMatches }}</span>
+          <el-tag v-for="term in matchedGlossaryTerms" :key="`${term.zh}-${term.en}`" size="small" effect="plain">
+            {{ term.en }} = {{ term.zh }}
+          </el-tag>
         </div>
       </section>
 
@@ -106,6 +116,28 @@
             <div class="detail-label">{{ t.chineseTrans }}</div>
             <div class="detail-value">{{ selectedWord.translation }}</div>
           </div>
+          <div class="morphology-grid">
+            <div class="morphology-item">
+              <span>{{ t.partOfSpeech }}</span>
+              <strong>{{ selectedWord.partOfSpeech || '-' }}</strong>
+            </div>
+            <div class="morphology-item">
+              <span>{{ t.lemma }}</span>
+              <strong>{{ selectedWord.lemma || selectedWord.word }}</strong>
+            </div>
+            <div class="morphology-item">
+              <span>{{ t.tense }}</span>
+              <strong>{{ selectedWord.tense || '-' }}</strong>
+            </div>
+            <div class="morphology-item">
+              <span>{{ t.grammaticalNumber }}</span>
+              <strong>{{ selectedWord.grammaticalNumber || '-' }}</strong>
+            </div>
+          </div>
+          <div v-if="selectedWord.morphology" class="detail-block">
+            <div class="detail-label">{{ t.morphology }}</div>
+            <div class="detail-value text-muted">{{ selectedWord.morphology }}</div>
+          </div>
           <div class="detail-block">
             <div class="detail-label">{{ t.definition }}</div>
             <div class="detail-value text-muted">{{ selectedWord.definition }}</div>
@@ -131,18 +163,22 @@ import { computed, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { CirclePlus, CopyDocument, MagicStick, Microphone, RefreshRight, Search } from '@element-plus/icons-vue';
 import { analyzeSingleWord, speakWord, translateText } from '@/services/geminiService';
-import { i18n, Language, TranslationEngine, TranslationResult, WordDetail } from '@/types';
+import { findGlossaryMatches } from '@/services/glossaryService';
+import { GlossaryTerm, i18n, Language, TranslationDomain, TranslationEngine, TranslationResult, WordDetail } from '@/types';
 
 const props = defineProps<{
   engine: TranslationEngine;
+  translationDomain: TranslationDomain;
   lang: Language;
   inputText: string;
   result: TranslationResult | null;
   selectedWord: WordDetail | null;
+  glossaryTerms: GlossaryTerm[];
 }>();
 
 const emit = defineEmits<{
   (event: 'update:inputText', value: string): void;
+  (event: 'update:translationDomain', value: TranslationDomain): void;
   (event: 'update:result', value: TranslationResult | null): void;
   (event: 'update:selectedWord', value: WordDetail | null): void;
   (event: 'save-word', value: WordDetail): void;
@@ -155,17 +191,28 @@ const isLookingUp = ref(false);
 const t = computed(() => i18n[props.lang]);
 const copyLabel = computed(() => (props.lang === 'zh' ? '复制' : 'Copy'));
 const lookupLabel = computed(() => (props.lang === 'zh' ? '查词' : 'Lookup'));
+const matchedGlossaryTerms = computed(() => findGlossaryMatches(props.inputText, props.glossaryTerms, 12));
+const domainOptions = computed(() => [
+  { label: t.value.bankingDomain, value: 'banking' },
+  { label: t.value.generalDomain, value: 'general' },
+]);
 
 const inputModel = computed({
   get: () => props.inputText,
   set: (value: string) => emit('update:inputText', value),
 });
 
+const domainModel = computed({
+  get: () => props.translationDomain,
+  set: (value: TranslationDomain) => emit('update:translationDomain', value),
+});
+
 const handleTranslate = async () => {
   if (!props.inputText.trim()) return;
   loading.value = true;
   try {
-    const res = await translateText(props.inputText, props.engine);
+    const glossaryMatches = findGlossaryMatches(props.inputText, props.glossaryTerms);
+    const res = await translateText(props.inputText, props.engine, props.translationDomain, glossaryMatches);
     emit('update:result', res);
     if (res.words && res.words.length > 0) {
       emit('update:selectedWord', res.words[0]);
@@ -239,6 +286,31 @@ const copyResult = async () => {
   gap: 16px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.domain-switcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.domain-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--app-muted);
+  white-space: nowrap;
+}
+
 .view-header h2 {
   margin: 0 0 6px;
   font-size: 22px;
@@ -286,6 +358,20 @@ const copyResult = async () => {
   justify-content: space-between;
   align-items: center;
   margin-top: 12px;
+}
+
+.glossary-hit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.glossary-hit-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--app-muted);
 }
 
 .result-area {
@@ -382,6 +468,34 @@ const copyResult = async () => {
   margin-bottom: 16px;
 }
 
+.morphology-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.morphology-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.morphology-item span {
+  font-size: 11px;
+  color: var(--app-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.morphology-item strong {
+  font-size: 13px;
+  color: var(--app-text);
+}
+
 .detail-label {
   font-size: 12px;
   text-transform: uppercase;
@@ -428,6 +542,15 @@ const copyResult = async () => {
 }
 
 @media (max-width: 960px) {
+  .view-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .header-actions {
+    justify-content: flex-start;
+  }
+
   .detail-grid {
     grid-template-columns: 1fr;
   }

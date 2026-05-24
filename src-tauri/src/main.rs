@@ -6,8 +6,12 @@ use tauri::{AppHandle, Manager, State};
 
 const DEFAULT_DB_FILENAME: &str = "lingoengineer.db";
 const LEGACY_DB_FILENAME: &str = "lingoengineer.sqlite";
-const CURRENT_SCHEMA_VERSION: i64 = 1;
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/001_init.sql"))];
+const CURRENT_SCHEMA_VERSION: i64 = 3;
+const MIGRATIONS: &[(i64, &str)] = &[
+  (1, include_str!("../migrations/001_init.sql")),
+  (2, include_str!("../migrations/002_glossary_terms.sql")),
+  (3, include_str!("../migrations/003_word_morphology.sql")),
+];
 
 #[derive(Default)]
 struct AppState {
@@ -62,10 +66,22 @@ struct WordDetail {
   definition: String,
   example: String,
   translation: String,
+  part_of_speech: Option<String>,
+  tense: Option<String>,
+  grammatical_number: Option<String>,
+  lemma: Option<String>,
+  morphology: Option<String>,
   saved_at: Option<i64>,
   complexity: i64,
   proficiency: i64,
   tags: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct GlossaryTerm {
+  zh: String,
+  en: String,
 }
 
 fn config_file_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -184,16 +200,24 @@ fn schema_matches(conn: &Connection) -> Result<bool, String> {
     "definition",
     "example",
     "translation",
+    "part_of_speech",
+    "tense",
+    "grammatical_number",
+    "lemma",
+    "morphology",
     "complexity",
     "proficiency",
     "tags",
     "saved_at",
   ];
 
+  let glossary_expected = ["zh", "en", "created_at"];
+
   let settings_ok = table_exists(conn, "settings")? && columns_ok(conn, "settings", &settings_expected)?;
   let vocab_ok = table_exists(conn, "vocabulary")? && columns_ok(conn, "vocabulary", &vocab_expected)?;
+  let glossary_ok = table_exists(conn, "glossary_terms")? && columns_ok(conn, "glossary_terms", &glossary_expected)?;
 
-  Ok(settings_ok && vocab_ok)
+  Ok(settings_ok && vocab_ok && glossary_ok)
 }
 
 fn get_db_version(conn: &Connection) -> Result<Option<i64>, String> {
@@ -430,14 +454,14 @@ fn get_vocabulary(state: State<AppState>) -> Result<Vec<WordDetail>, String> {
   let conn = open_connection(&path)?;
   let mut stmt = conn
     .prepare(
-      "SELECT word, phonetic, definition, example, translation, complexity, proficiency, tags, saved_at
+      "SELECT word, phonetic, definition, example, translation, part_of_speech, tense, grammatical_number, lemma, morphology, complexity, proficiency, tags, saved_at
        FROM vocabulary
        ORDER BY saved_at DESC",
     )
     .map_err(|e| e.to_string())?;
   let rows = stmt
     .query_map([], |row| {
-      let tags_json: String = row.get(7)?;
+      let tags_json: String = row.get(12)?;
       let tags = serde_json::from_str::<Vec<String>>(&tags_json).unwrap_or_default();
       Ok(WordDetail {
         word: row.get(0)?,
@@ -445,10 +469,15 @@ fn get_vocabulary(state: State<AppState>) -> Result<Vec<WordDetail>, String> {
         definition: row.get(2)?,
         example: row.get(3)?,
         translation: row.get(4)?,
-        complexity: row.get(5)?,
-        proficiency: row.get(6)?,
+        part_of_speech: row.get(5)?,
+        tense: row.get(6)?,
+        grammatical_number: row.get(7)?,
+        lemma: row.get(8)?,
+        morphology: row.get(9)?,
+        complexity: row.get(10)?,
+        proficiency: row.get(11)?,
         tags,
-        saved_at: row.get(8)?,
+        saved_at: row.get(13)?,
       })
     })
     .map_err(|e| e.to_string())?;
@@ -469,8 +498,8 @@ fn set_vocabulary(words: Vec<WordDetail>, state: State<AppState>) -> Result<(), 
   {
     let mut stmt = tx
       .prepare(
-        "INSERT INTO vocabulary (word, phonetic, definition, example, translation, complexity, proficiency, tags, saved_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO vocabulary (word, phonetic, definition, example, translation, part_of_speech, tense, grammatical_number, lemma, morphology, complexity, proficiency, tags, saved_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
       )
       .map_err(|e| e.to_string())?;
     for word in words {
@@ -482,6 +511,11 @@ fn set_vocabulary(words: Vec<WordDetail>, state: State<AppState>) -> Result<(), 
           word.definition,
           word.example,
           word.translation,
+          word.part_of_speech,
+          word.tense,
+          word.grammatical_number,
+          word.lemma,
+          word.morphology,
           word.complexity,
           word.proficiency,
           tags,
@@ -495,10 +529,65 @@ fn set_vocabulary(words: Vec<WordDetail>, state: State<AppState>) -> Result<(), 
 }
 
 #[tauri::command]
+fn get_glossary_terms(state: State<AppState>) -> Result<Vec<GlossaryTerm>, String> {
+  let path = get_state_path(&state)?;
+  let conn = open_connection(&path)?;
+  let mut stmt = conn
+    .prepare("SELECT zh, en FROM glossary_terms ORDER BY created_at ASC, zh ASC, en ASC")
+    .map_err(|e| e.to_string())?;
+  let rows = stmt
+    .query_map([], |row| {
+      Ok(GlossaryTerm {
+        zh: row.get(0)?,
+        en: row.get(1)?,
+      })
+    })
+    .map_err(|e| e.to_string())?;
+  let mut result = Vec::new();
+  for row in rows {
+    result.push(row.map_err(|e| e.to_string())?);
+  }
+  Ok(result)
+}
+
+#[tauri::command]
+fn set_glossary_terms(terms: Vec<GlossaryTerm>, state: State<AppState>) -> Result<(), String> {
+  let path = get_state_path(&state)?;
+  let mut conn = open_connection(&path)?;
+  let tx = conn.transaction().map_err(|e| e.to_string())?;
+  tx.execute("DELETE FROM glossary_terms", [])
+    .map_err(|e| e.to_string())?;
+  {
+    let mut stmt = tx
+      .prepare(
+        "INSERT OR IGNORE INTO glossary_terms (zh, en, created_at)
+         VALUES (?1, ?2, strftime('%s','now') * 1000)",
+      )
+      .map_err(|e| e.to_string())?;
+    for term in terms {
+      stmt
+        .execute(params![term.zh, term.en])
+        .map_err(|e| e.to_string())?;
+    }
+  }
+  tx.commit().map_err(|e| e.to_string())?;
+  Ok(())
+}
+
+#[tauri::command]
+fn clear_glossary_terms(state: State<AppState>) -> Result<(), String> {
+  let path = get_state_path(&state)?;
+  let conn = open_connection(&path)?;
+  conn.execute("DELETE FROM glossary_terms", [])
+    .map_err(|e| e.to_string())?;
+  Ok(())
+}
+
+#[tauri::command]
 fn clear_all(state: State<AppState>) -> Result<(), String> {
   let path = get_state_path(&state)?;
   let conn = open_connection(&path)?;
-  conn.execute_batch("DELETE FROM settings; DELETE FROM vocabulary;")
+  conn.execute_batch("DELETE FROM settings; DELETE FROM vocabulary; DELETE FROM glossary_terms;")
     .map_err(|e| e.to_string())?;
   Ok(())
 }
@@ -525,6 +614,9 @@ fn main() {
       set_setting,
       get_vocabulary,
       set_vocabulary,
+      get_glossary_terms,
+      set_glossary_terms,
+      clear_glossary_terms,
       clear_all
     ])
     .run(tauri::generate_context!())

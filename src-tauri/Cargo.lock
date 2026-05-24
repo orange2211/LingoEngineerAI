@@ -1580,7 +1580,7 @@ dependencies = [
 
 [[package]]
 name = "lingoengineer-ai"
-version = "1.0.0-beta"
+version = "1.0.3-beta"
 dependencies = [
  "rusqlite",
  "serde",

@@ -1,6 +1,7 @@
 
 import { GoogleGenAI, Type, Modality } from '@google/genai';
-import { TranslationEngine, TranslationResult, WordDetail } from '@/types';
+import { buildGlossaryPrompt } from '@/services/glossaryService';
+import { GlossaryTerm, TranslationDomain, TranslationEngine, TranslationResult, WordDetail } from '@/types';
 import { getSetting } from '@/services/storage';
 
 const STORAGE_KEYS = {
@@ -66,6 +67,11 @@ const wordSchema = {
     definition: { type: Type.STRING },
     example: { type: Type.STRING },
     translation: { type: Type.STRING },
+    partOfSpeech: { type: Type.STRING, description: "Part of speech, e.g. noun, verb, adjective, adverb, phrase" },
+    tense: { type: Type.STRING, description: "Tense/aspect/voice if applicable, e.g. present progressive, past participle, passive voice; use 'base form' or 'not applicable' when none" },
+    grammaticalNumber: { type: Type.STRING, description: "Number or count form if applicable, e.g. singular, plural, uncountable, comparative, superlative; use 'not applicable' when none" },
+    lemma: { type: Type.STRING, description: "Dictionary/base form before inflection or derivation" },
+    morphology: { type: Type.STRING, description: "Short explanation of inflection/derivation from lemma to word" },
     complexity: { type: Type.INTEGER, description: "Word complexity from 1 to 5" },
     proficiency: { type: Type.INTEGER, description: "Initial proficiency (always set 1 for new words)" },
     tags: { 
@@ -74,7 +80,7 @@ const wordSchema = {
       description: "Tags like 'Technical', 'General', 'Academic', 'Business', 'Dining', 'Travel'"
     },
   },
-  required: ["word", "phonetic", "definition", "example", "translation", "complexity", "proficiency", "tags"],
+  required: ["word", "phonetic", "definition", "example", "translation", "partOfSpeech", "tense", "grammaticalNumber", "lemma", "morphology", "complexity", "proficiency", "tags"],
 };
 
 const engineStyles: Record<TranslationEngine, string> = {
@@ -82,6 +88,32 @@ const engineStyles: Record<TranslationEngine, string> = {
   glm: 'Prioritize precise technical terminology with concise Chinese phrasing.',
   qwen: 'Deliver fluent Chinese output with clear, consistent technical terms.',
 };
+
+const domainInstructions: Record<TranslationDomain, string> = {
+  banking: [
+    'Translate as a senior banking-domain Chinese technical translator for bank business systems.',
+    'Default context is banking operations plus banking IT systems: deposits, loans, cards, payments, clearing/settlement, accounting, risk, compliance, teller/counter operations, core banking, channel systems, batch jobs, APIs, database tables, and transaction processing.',
+    'Resolve ambiguous terms using banking context. Examples: account=账户, balance=余额, posting=记账/入账, settlement=清算/结算, clearing=清分/清算, limit=限额, facility=授信额度, customer=客户, branch=机构/网点, teller=柜员, voucher=凭证, reversal=冲正, write-off=核销, due date=到期日, delinquency=逾期.',
+    'Keep transaction codes, product codes, field names, table names, API names, class names, enum values, acronyms, placeholders, numbers, and punctuation exactly as identifiers unless they are normal prose.',
+    'Prefer established Chinese banking terminology over literal translation. If a term has multiple valid banking translations, choose the one that best matches the surrounding business process.',
+  ].join(' '),
+  general: [
+    'Translate as a professional Chinese technical translator without assuming a specific industry.',
+    'Preserve identifiers such as code symbols, field names, API names, table names, acronyms, placeholders, numbers, and punctuation exactly unless they are normal prose.',
+    'Prefer natural, clear Chinese over word-for-word translation while keeping all source information.',
+  ].join(' '),
+};
+
+const translationQualityRules = [
+  'Output language: Simplified Chinese unless the source is already Chinese; if the source is Chinese, polish only when needed and keep the original meaning.',
+  'Accuracy first: do not omit, add, or invent business facts. Preserve condition, causality, negation, scope, and sequence.',
+  'Style: concise, formal, documentation-ready Chinese suitable for requirement documents, design documents, tickets, and technical communication.',
+  'Terminology: translate the same source term consistently throughout the text.',
+  'Structure: preserve paragraphs, bullets, numbering, line breaks, Markdown, code fences, variables, and inline code as much as possible.',
+  'Do not translate proper nouns, product names, system names, module names, file paths, URLs, commands, SQL fragments, JSON keys, or code identifiers.',
+  'If the input mixes Chinese and English, translate English parts into Chinese and keep existing Chinese natural; do not duplicate meanings.',
+  'Return JSON only. The translatedText field must contain only the final translation, with no explanations, alternatives, notes, or markdown fences unless present in the source.',
+];
 
 const readEnvKey = (keys: string[]) => {
   for (const key of keys) {
@@ -145,14 +177,25 @@ const safeJsonParse = <T>(text: string): T | null => {
   return null;
 };
 
-const buildTranslationPrompt = (text: string, engine: TranslationEngine) => {
+const buildTranslationPrompt = (
+  text: string,
+  engine: TranslationEngine,
+  domain: TranslationDomain = 'banking',
+  glossaryPrompt = '',
+) => {
   return [
     'Translate the following technical text to Chinese.',
     `Translation Persona: You are the intelligent core of the ${engine} engine.`,
     `Style Instruction: ${engineStyles[engine]}`,
+    `Professional Domain: ${domain}. ${domainInstructions[domain]}`,
+    `Translation Quality Rules:
+- ${translationQualityRules.join('\n- ')}`,
+    glossaryPrompt,
+    'If glossary guidance conflicts with general style, prefer the glossary for matched terminology unless it is clearly wrong in context.',
     'Return ONLY valid JSON with the schema:',
-    '{"translatedText":"...","detectedLanguage":"...","words":[{"word":"...","phonetic":"...","definition":"...","example":"...","translation":"...","complexity":1,"proficiency":1,"tags":["..."]}]}',
+    '{"translatedText":"...","detectedLanguage":"...","words":[{"word":"...","phonetic":"...","definition":"...","example":"...","translation":"...","partOfSpeech":"...","tense":"...","grammaticalNumber":"...","lemma":"...","morphology":"...","complexity":1,"proficiency":1,"tags":["..."]}]}',
     'For each word, "phonetic" must be non-empty. Use IPA for English words and pinyin for Chinese words.',
+    'For each word, identify partOfSpeech, tense/aspect if applicable, grammaticalNumber/count/comparison form if applicable, lemma/base form, and morphology from lemma to current form.',
     'Pick 5-8 key technical words from the source text.',
     `Text: """${text}"""`,
   ].join('\n');
@@ -162,8 +205,9 @@ const buildWordPrompt = (word: string) => {
   return [
     'Provide detailed technical analysis for the given word.',
     'Return ONLY valid JSON with the schema:',
-    '{"word":"...","phonetic":"...","definition":"...","example":"...","translation":"...","complexity":1,"proficiency":1,"tags":["..."]}',
+    '{"word":"...","phonetic":"...","definition":"...","example":"...","translation":"...","partOfSpeech":"...","tense":"...","grammaticalNumber":"...","lemma":"...","morphology":"...","complexity":1,"proficiency":1,"tags":["..."]}',
     'The "phonetic" field must be non-empty. Use IPA for English words and pinyin for Chinese words.',
+    'Identify partOfSpeech, tense/aspect if applicable, grammaticalNumber/count/comparison form if applicable, lemma/base form, and morphology from lemma to current form.',
     `Word: "${word}"`,
   ].join('\n');
 };
@@ -340,14 +384,30 @@ const resolveQwenLanguageType = (text: string) => {
   return hasCjk ? 'Chinese' : 'English';
 };
 
+const normalizeWordDetail = (word: WordDetail): WordDetail => ({
+  ...word,
+  partOfSpeech: word.partOfSpeech || 'unknown',
+  tense: word.tense || 'not applicable',
+  grammaticalNumber: word.grammaticalNumber || 'not applicable',
+  lemma: word.lemma || word.word,
+  morphology: word.morphology || 'base form or not specified',
+});
+
+const normalizeTranslationResult = (result: TranslationResult): TranslationResult => ({
+  ...result,
+  words: result.words?.map(normalizeWordDetail),
+});
+
 const translateWithGemini = async (
   text: string,
   engine: TranslationEngine,
+  domain: TranslationDomain,
+  glossaryPrompt: string,
 ): Promise<TranslationResult> => {
   const apiKey = await getApiKey('gemini');
   if (!apiKey) throw new Error('Missing Gemini API key');
   const ai = new GoogleGenAI({ apiKey });
-  const prompt = buildTranslationPrompt(text, engine);
+  const prompt = buildTranslationPrompt(text, engine, domain, glossaryPrompt);
 
   const response = await ai.models.generateContent({
     model: 'gemini-3-flash-preview',
@@ -373,50 +433,55 @@ const translateWithGemini = async (
   if (!parsed) {
     return { translatedText: 'Translation failed.', detectedLanguage: 'en' };
   }
-  return parsed;
+  return normalizeTranslationResult(parsed);
 };
 
 const translateWithOpenAiCompatible = async (
   text: string,
   engine: TranslationEngine,
+  domain: TranslationDomain,
+  glossaryPrompt: string,
   endpoint: string,
   model: string,
   authToken: string,
 ): Promise<TranslationResult> => {
-  const prompt = buildTranslationPrompt(text, engine);
+  const prompt = buildTranslationPrompt(text, engine, domain, glossaryPrompt);
   const data = await fetchChatCompletion(endpoint, authToken, {
     model,
     messages: [{ role: 'user', content: prompt }],
-    temperature: 0.2,
+    temperature: 0.1,
   });
   const content = data?.choices?.[0]?.message?.content || '';
   const parsed = safeJsonParse<TranslationResult>(content);
   if (!parsed) {
     return { translatedText: content || 'Translation failed.', detectedLanguage: 'en' };
   }
-  return parsed;
+  return normalizeTranslationResult(parsed);
 };
 
 export const translateText = async (
   text: string,
   engine: TranslationEngine,
+  domain: TranslationDomain = 'banking',
+  glossaryTerms: GlossaryTerm[] = [],
 ): Promise<TranslationResult> => {
+  const glossaryPrompt = buildGlossaryPrompt(glossaryTerms);
   switch (engine) {
     case 'glm': {
       const apiKey = await getApiKey('glm');
       if (!apiKey) throw new Error('Missing GLM API key');
       const authToken = await createZhipuAuthToken(apiKey);
-      const result = await translateWithOpenAiCompatible(text, engine, GLM_ENDPOINT, DEFAULT_GLM_MODEL, authToken);
+      const result = await translateWithOpenAiCompatible(text, engine, domain, glossaryPrompt, GLM_ENDPOINT, DEFAULT_GLM_MODEL, authToken);
       return ensureWordPhonetics(result, engine);
     }
     case 'qwen': {
       const apiKey = await getApiKey('qwen');
       if (!apiKey) throw new Error('Missing Qwen API key');
-      const result = await translateWithOpenAiCompatible(text, engine, QWEN_ENDPOINT, DEFAULT_QWEN_MODEL, apiKey);
+      const result = await translateWithOpenAiCompatible(text, engine, domain, glossaryPrompt, QWEN_ENDPOINT, DEFAULT_QWEN_MODEL, apiKey);
       return ensureWordPhonetics(result, engine);
     }
     default:
-      return ensureWordPhonetics(await translateWithGemini(text, engine), engine);
+      return ensureWordPhonetics(await translateWithGemini(text, engine, domain, glossaryPrompt), engine);
   }
 };
 
@@ -437,7 +502,7 @@ const analyzeWithGemini = async (word: string): Promise<WordDetail | null> => {
 
   const parsed = safeJsonParse<WordDetail>(response.text || '');
   if (!parsed) return null;
-  return parsed;
+  return normalizeWordDetail(parsed);
 };
 
 const analyzeWithOpenAiCompatible = async (
@@ -453,7 +518,9 @@ const analyzeWithOpenAiCompatible = async (
     temperature: 0.2,
   });
   const content = data?.choices?.[0]?.message?.content || '';
-  return safeJsonParse<WordDetail>(content);
+  const parsed = safeJsonParse<WordDetail>(content);
+  if (!parsed) return null;
+  return normalizeWordDetail(parsed);
 };
 
 const ensureWordPhonetics = async (
@@ -465,7 +532,7 @@ const ensureWordPhonetics = async (
   if (!needsPhonetic) return result;
 
   const enriched = await Promise.all(result.words.map(async (word) => {
-    if (word.phonetic && word.phonetic.trim()) return word;
+    if (word.phonetic && word.phonetic.trim()) return normalizeWordDetail(word);
     try {
       const detail = await analyzeSingleWord(word.word, engine);
       if (!detail) return word;

@@ -1,7 +1,7 @@
 {
   "name": "lingoengineer-ai",
   "private": true,
-  "version": "1.0.1-beta",
+  "version": "1.0.3-beta",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,7 +18,8 @@
     "@google/genai": "^1.35.0",
     "@tauri-apps/api": "^1.6.0",
     "element-plus": "^2.8.2",
-    "vue": "^3.5.12"
+    "vue": "^3.5.12",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^1.6.0",

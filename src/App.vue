@@ -95,10 +95,12 @@
           <TranslationView
             v-if="activeView === 'translate'"
             v-model:inputText="transInput"
+            v-model:translationDomain="translationDomain"
             v-model:result="transResult"
             v-model:selectedWord="transSelectedWord"
             :engine="engine"
             :lang="lang"
+            :glossary-terms="glossaryTerms"
             @save-word="addToVocabulary"
           />
           <VocabularyView
@@ -114,7 +116,9 @@
             v-else
             :engine="engine"
             :lang="lang"
+            :glossary-terms="glossaryTerms"
             @db-changed="loadFromStorage"
+            @glossary-updated="loadGlossaryTerms"
             @update:engine="engine = $event"
             @update:lang="lang = $event"
           />
@@ -170,7 +174,7 @@ import TranslationView from './components/TranslationView.vue';
 import VocabularyView from './components/VocabularyView.vue';
 import ImageEditorView from './components/ImageEditorView.vue';
 import SettingsView from './components/SettingsView.vue';
-import { i18n, Language, TranslationEngine, TranslationResult, ViewState, WordDetail } from './types';
+import { GlossaryTerm, i18n, Language, TranslationDomain, TranslationEngine, TranslationResult, ViewState, WordDetail } from './types';
 import {
   SETTINGS_KEYS,
   clearAll,
@@ -183,12 +187,15 @@ import {
   setSetting,
   setVocabulary,
 } from './services/storage';
+import { getGlossaryTerms } from './services/glossaryService';
 import type { DbPathResult } from './services/storage';
 
 const isLoggedIn = ref<boolean>(false);
 const activeView = ref<ViewState>('translate');
 const vocabulary = ref<WordDetail[]>([]);
+const glossaryTerms = ref<GlossaryTerm[]>([]);
 const engine = ref<TranslationEngine>('gemini');
+const translationDomain = ref<TranslationDomain>('banking');
 const lang = ref<Language>('en');
 
 const transInput = ref('');
@@ -281,14 +288,18 @@ const toggleLanguage = () => {
 
 const loadFromStorage = async () => {
   await initStorage();
-  const [storedEngine, storedLang, storedLoggedIn, storedDbPath] = await Promise.all([
+  const [storedEngine, storedDomain, storedLang, storedLoggedIn, storedDbPath] = await Promise.all([
     getSetting(SETTINGS_KEYS.engine),
+    getSetting(SETTINGS_KEYS.translationDomain),
     getSetting(SETTINGS_KEYS.lang),
     getSetting(SETTINGS_KEYS.loggedIn),
     getDbPath(),
   ]);
   if (storedEngine === 'gemini' || storedEngine === 'glm' || storedEngine === 'qwen') {
     engine.value = storedEngine;
+  }
+  if (storedDomain === 'banking' || storedDomain === 'general') {
+    translationDomain.value = storedDomain;
   }
   if (storedLang === 'en' || storedLang === 'zh') {
     lang.value = storedLang;
@@ -298,6 +309,7 @@ const loadFromStorage = async () => {
   }
   dbPath.value = storedDbPath;
   vocabulary.value = await getVocabulary();
+  glossaryTerms.value = await getGlossaryTerms();
   storageReady.value = true;
 };
 
@@ -327,6 +339,10 @@ const chooseDbPath = async () => {
   }
 };
 
+const loadGlossaryTerms = async () => {
+  glossaryTerms.value = await getGlossaryTerms();
+};
+
 onMounted(loadFromStorage);
 
 watch(vocabulary, (value) => {
@@ -342,6 +358,11 @@ watch(lang, (value) => {
 watch(engine, (value) => {
   if (!storageReady.value) return;
   setSetting(SETTINGS_KEYS.engine, value);
+});
+
+watch(translationDomain, (value) => {
+  if (!storageReady.value) return;
+  setSetting(SETTINGS_KEYS.translationDomain, value);
 });
 
 watch(isLoggedIn, (value) => {
@@ -367,11 +388,13 @@ const updateProficiency = (wordStr: string, level: number) => {
 const handleLogout = async () => {
   await clearAll();
   vocabulary.value = [];
+  glossaryTerms.value = [];
   transInput.value = '';
   transResult.value = null;
   transSelectedWord.value = null;
   lang.value = 'en';
   engine.value = 'gemini';
+  translationDomain.value = 'banking';
   isLoggedIn.value = false;
   activeView.value = 'translate';
   showLogoutConfirm.value = false;

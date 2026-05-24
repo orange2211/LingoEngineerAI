@@ -1,13 +1,15 @@
-import type { WordDetail } from '@/types';
+import type { GlossaryTerm, WordDetail } from '@/types';
 import { invoke } from '@tauri-apps/api/tauri';
 
 export const SETTINGS_KEYS = {
   engine: 'lingo_engine',
+  translationDomain: 'lingo_translation_domain',
   lang: 'lingo_lang',
   loggedIn: 'lingo_logged_in',
   apiKeyGemini: 'lingo_api_key_gemini',
   apiKeyGlm: 'lingo_api_key_glm',
   apiKeyQwen: 'lingo_api_key_qwen',
+  glossaryUpdatedAt: 'lingo_glossary_updated_at',
 };
 
 export type DbPathResult = {
@@ -73,10 +75,12 @@ export const clearAll = async (): Promise<void> => {
     'lingo_vocab',
     SETTINGS_KEYS.lang,
     SETTINGS_KEYS.engine,
+    SETTINGS_KEYS.translationDomain,
     SETTINGS_KEYS.loggedIn,
     SETTINGS_KEYS.apiKeyGemini,
     SETTINGS_KEYS.apiKeyGlm,
     SETTINGS_KEYS.apiKeyQwen,
+    SETTINGS_KEYS.glossaryUpdatedAt,
   ].forEach((key) => localStorage.removeItem(key));
 };
 
@@ -90,4 +94,34 @@ export const setDbPath = async (path: string): Promise<DbPathResult> => {
     return { path, status: 'reused' };
   }
   return await invoke<DbPathResult>('set_db_path', { path });
+};
+
+export const getGlossaryTerms = async (): Promise<GlossaryTerm[]> => {
+  if (isTauriApp()) {
+    return await invoke<GlossaryTerm[]>('get_glossary_terms');
+  }
+  const saved = localStorage.getItem('lingo_glossary_terms');
+  if (!saved) return [];
+  try {
+    return JSON.parse(saved) as GlossaryTerm[];
+  } catch (error) {
+    console.error('Failed to parse local glossary terms', error);
+    return [];
+  }
+};
+
+export const setGlossaryTerms = async (terms: GlossaryTerm[]): Promise<void> => {
+  if (isTauriApp()) {
+    await invoke('set_glossary_terms', { terms });
+    return;
+  }
+  localStorage.setItem('lingo_glossary_terms', JSON.stringify(terms));
+};
+
+export const clearGlossaryTerms = async (): Promise<void> => {
+  if (isTauriApp()) {
+    await invoke('clear_glossary_terms');
+    return;
+  }
+  localStorage.removeItem('lingo_glossary_terms');
 };

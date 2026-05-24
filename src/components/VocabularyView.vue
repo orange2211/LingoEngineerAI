@@ -86,6 +86,16 @@
 
         <div class="translation">{{ word.translation }}</div>
 
+        <div class="word-form-grid">
+          <span v-if="word.partOfSpeech">{{ t.partOfSpeech }}: {{ word.partOfSpeech }}</span>
+          <span>{{ t.lemma }}: {{ word.lemma || word.word }}</span>
+          <span v-if="word.tense">{{ t.tense }}: {{ word.tense }}</span>
+          <span v-if="word.grammaticalNumber">{{ t.grammaticalNumber }}: {{ word.grammaticalNumber }}</span>
+        </div>
+        <div v-if="word.morphology" class="morphology-note text-muted">
+          {{ word.morphology }}
+        </div>
+
         <div class="proficiency">
           <div class="proficiency-label">
             <span>{{ t.proficiency }}</span>
@@ -317,6 +327,25 @@ const formatDate = (timestamp?: number) => {
 .translation {
   font-size: 16px;
   font-weight: 600;
+}
+
+.word-form-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.word-form-grid span {
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.morphology-note {
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .proficiency {

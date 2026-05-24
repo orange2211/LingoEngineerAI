@@ -53,6 +53,25 @@
 
     <section class="panel section-block">
       <div class="section-head">
+        <h3>{{ t.glossaryConfig }}</h3>
+        <p class="text-muted">{{ t.glossaryConfigSub }}</p>
+      </div>
+      <input ref="glossaryInputRef" type="file" accept=".xlsx,.xls" class="hidden-file" @change="handleGlossaryImport" />
+      <div class="glossary-row">
+        <div>
+          <div class="glossary-count">{{ t.glossaryCount }}: {{ glossaryTerms.length }}</div>
+          <div class="text-muted glossary-hint">{{ t.glossaryHint }}</div>
+        </div>
+        <div class="glossary-actions">
+          <el-button type="primary" plain :loading="importingGlossary" @click="triggerGlossaryImport">{{ t.importGlossary }}</el-button>
+          <el-button plain @click="downloadGlossaryTemplate">{{ t.downloadGlossaryTemplate }}</el-button>
+          <el-button plain type="danger" :disabled="!glossaryTerms.length" @click="handleClearGlossary">{{ t.clearGlossary }}</el-button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel section-block">
+      <div class="section-head">
         <h3>{{ t.lang }}</h3>
         <p class="text-muted">{{ t.langSub }}</p>
       </div>
@@ -87,20 +106,23 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ChatLineSquare, Cpu, MagicStick } from '@element-plus/icons-vue';
-import { i18n, Language, TranslationEngine } from '@/types';
+import { GlossaryTerm, i18n, Language, TranslationEngine } from '@/types';
 import { open } from '@tauri-apps/api/dialog';
 import { SETTINGS_KEYS, getDbPath, getSetting, initStorage, isTauriApp, setDbPath, setSetting } from '@/services/storage';
+import { clearGlossaryTerms, downloadGlossaryTemplate, parseGlossaryWorkbook, setGlossaryTerms } from '@/services/glossaryService';
 import type { DbPathResult } from '@/services/storage';
 
 const props = defineProps<{
   engine: TranslationEngine;
   lang: Language;
+  glossaryTerms: GlossaryTerm[];
 }>();
 
 const emit = defineEmits<{
   (event: 'update:engine', value: TranslationEngine): void;
   (event: 'update:lang', value: Language): void;
   (event: 'db-changed'): void;
+  (event: 'glossary-updated'): void;
 }>();
 
 const apiKeys = reactive({
@@ -109,6 +131,8 @@ const apiKeys = reactive({
   qwen: '',
 });
 const dbPath = ref<string | null>(null);
+const glossaryInputRef = ref<HTMLInputElement | null>(null);
+const importingGlossary = ref(false);
 const canChooseDb = computed(() => isTauriApp());
 
 const t = computed(() => i18n[props.lang]);
@@ -163,6 +187,38 @@ const updateEngine = (value: TranslationEngine) => {
 
 const updateLang = (value: Language) => {
   emit('update:lang', value);
+};
+
+const triggerGlossaryImport = () => {
+  glossaryInputRef.value?.click();
+};
+
+const handleGlossaryImport = async (event: Event) => {
+  const target = event.target as HTMLInputElement;
+  const file = target.files?.[0];
+  if (!file) return;
+  importingGlossary.value = true;
+  try {
+    const result = await parseGlossaryWorkbook(file);
+    await setGlossaryTerms(result.terms);
+    emit('glossary-updated');
+    const message = props.lang === 'zh'
+      ? `已从「${result.sheetName}」导入 ${result.terms.length} 条术语，跳过 ${result.skippedRows} 行。`
+      : `Imported ${result.terms.length} terms from "${result.sheetName}"; skipped ${result.skippedRows} rows.`;
+    ElMessage.success(message);
+  } catch (error) {
+    console.error(error);
+    ElMessage.error(props.lang === 'zh' ? '词根表导入失败，请确认 Excel 格式。' : 'Glossary import failed. Please check the Excel file.');
+  } finally {
+    importingGlossary.value = false;
+    target.value = '';
+  }
+};
+
+const handleClearGlossary = async () => {
+  await clearGlossaryTerms();
+  emit('glossary-updated');
+  ElMessage.success(props.lang === 'zh' ? '词根表已清空' : 'Glossary cleared');
 };
 
 const buildDbNotice = (result: DbPathResult): { kind: 'warning' | 'success'; message: string } | null => {
@@ -291,6 +347,33 @@ watch(apiKeys, persistApiKeys, { deep: true });
   grid-template-columns: 1fr auto;
   gap: 12px;
   align-items: center;
+}
+
+.hidden-file {
+  display: none;
+}
+
+.glossary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.glossary-count {
+  font-weight: 700;
+}
+
+.glossary-hint {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.glossary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .db-row :deep(.el-input__wrapper) {

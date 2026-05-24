@@ -1,5 +1,6 @@
 
 export type TranslationEngine = 'gemini' | 'glm' | 'qwen';
+export type TranslationDomain = 'banking' | 'general';
 export type Language = 'en' | 'zh';
 
 export interface WordDetail {
@@ -8,6 +9,11 @@ export interface WordDetail {
   definition: string;
   example: string;
   translation: string;
+  partOfSpeech?: string;
+  tense?: string;
+  grammaticalNumber?: string;
+  lemma?: string;
+  morphology?: string;
   savedAt?: number;
   complexity: number; // 1-5
   proficiency: number; // 1-5
@@ -20,6 +26,18 @@ export interface TranslationResult {
   words?: WordDetail[];
 }
 
+export interface GlossaryTerm {
+  zh: string;
+  en: string;
+}
+
+export interface GlossaryImportResult {
+  terms: GlossaryTerm[];
+  totalRows: number;
+  skippedRows: number;
+  sheetName: string;
+}
+
 export type ViewState = 'translate' | 'vocabulary' | 'image-editor' | 'settings';
 
 export const i18n = {
@@ -29,6 +47,9 @@ export const i18n = {
     imageEdit: 'AI Image Edit',
     settings: 'Settings',
     source: 'Source (Detecting...)',
+    translationDomain: 'Translation Domain',
+    bankingDomain: 'Banking',
+    generalDomain: 'General',
     clear: 'Clear',
     chars: 'Characters',
     translateBtn: 'Translate',
@@ -40,6 +61,12 @@ export const i18n = {
     collect: 'Collect',
     definition: 'Definition',
     chineseTrans: 'Chinese Translation',
+    wordForm: 'Word Form',
+    partOfSpeech: 'Part of Speech',
+    tense: 'Tense / Aspect',
+    grammaticalNumber: 'Number',
+    lemma: 'Base Form',
+    morphology: 'Inflection',
     example: 'Example',
     glossary: 'My Glossary',
     glossarySub: 'Review and master technical terms.',
@@ -68,6 +95,14 @@ export const i18n = {
     engineSub: 'Select the core API for technical translations.',
     apiKeys: 'API Keys',
     apiKeysSub: 'Stored locally in your browser. Leave blank to use env defaults.',
+    glossaryConfig: 'Glossary Import',
+    glossaryConfigSub: 'Import a bilingual term-root Excel. Matched terms are injected into translation only when they appear in the source text.',
+    importGlossary: 'Import Glossary',
+    downloadGlossaryTemplate: 'Download Template',
+    clearGlossary: 'Clear Glossary',
+    glossaryCount: 'Imported terms',
+    glossaryHint: 'Only the first sheet is read. Column A is Chinese, column B is English.',
+    glossaryMatches: 'Glossary Matches',
     geminiKey: 'Gemini API Key',
     glmKey: 'GLM API Key',
     qwenKey: 'Qwen API Key',
@@ -103,6 +138,9 @@ export const i18n = {
     imageEdit: 'AI 绘图',
     settings: '设置',
     source: '源文本 (自动检测)',
+    translationDomain: '翻译专业方向',
+    bankingDomain: '银行业务',
+    generalDomain: '通用',
     clear: '清空',
     chars: '字符数',
     translateBtn: '翻译',
@@ -114,6 +152,12 @@ export const i18n = {
     collect: '收藏',
     definition: '英文定义',
     chineseTrans: '中文释义',
+    wordForm: '单词形态',
+    partOfSpeech: '词性',
+    tense: '时态/体',
+    grammaticalNumber: '数',
+    lemma: '原形',
+    morphology: '形态变化',
     example: '例句',
     glossary: '生词本',
     glossarySub: '复习并掌握你积累的技术词汇。',
@@ -142,6 +186,14 @@ export const i18n = {
     engineSub: '选择用于技术翻译的核心 API。',
     apiKeys: 'API Key',
     apiKeysSub: '仅保存在本地浏览器，可留空使用环境变量。',
+    glossaryConfig: '词根表导入',
+    glossaryConfigSub: '导入中英文词根表 Excel。翻译时只把源文本命中的术语注入提示词，避免整表消耗 token。',
+    importGlossary: '导入词根表',
+    downloadGlossaryTemplate: '下载模板',
+    clearGlossary: '清空词根表',
+    glossaryCount: '已导入术语数',
+    glossaryHint: '仅读取第一个 Sheet，A 列为中文，B 列为英文。',
+    glossaryMatches: '词根命中',
     geminiKey: 'Gemini API Key',
     glmKey: 'GLM API Key',
     qwenKey: '通义千问 API Key',

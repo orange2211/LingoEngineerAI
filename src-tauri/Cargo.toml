@@ -1,6 +1,6 @@
 [package]
 name = "lingoengineer-ai"
-version = "1.0.1-beta"
+version = "1.0.3-beta"
 description = "LingoEngineer AI desktop client"
 authors = ["LingoEngineer"]
 edition = "2021"
